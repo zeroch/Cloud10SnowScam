@@ -74,11 +74,12 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   entries.stevenspass.data.models.forEach(m => {
     m.points = m.points.filter(p => p.time !== Date.parse('2026-11-30T18:00Z'));
   });
-  entries.summitcentral = { failed: true };
+  entries.summitcentral.data.models = [];
   const { rows } = timeline(entries);
   assert.equal(rows[0].days[3].blendedIn, null);
   assert.equal(rows[0].blocks[0].blendedIn, null);
   assert.equal(rows[0].blocks[0].category, 'neutral');
+  assert.equal(rows[0].observation.reading.value, 1);
   assert.equal(rows[1].observation.reading.value, 0);
   assert.equal(rows[2].observation.reading, null);
   assert.equal(rows[2].days[0].blendedIn, null);
@@ -86,7 +87,7 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   assert.equal(rows[3].observation.reading.value, 2);
   const html = renderComparison(timeline(entries));
   assert.match(html, /Forecast unavailable/);
-  assert.match(html, /No snow-board reading/);
+  assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span aria-hidden="true">—<\/span>/);
   assert.match(html, /Stale/);
   assert.match(html, /data-available="false"[^>]*>[\s\S]*?>0<\/span>/);
 });
@@ -102,8 +103,8 @@ test('the 15-day view renders one date axis and localized units at an equivalent
   assert.match(html, /15″/);
   assert.match(html, /10 in/);
   assert.match(html, /class="timeline-observed-label">Snow board<\/span>/);
-  assert.match(html, /NWAC snow-board accumulation \(since last clear\)/);
-  assert.doesNotMatch(html, /Past 24h snow accumulation/);
+  assert.match(html, /NWAC snow-board accumulation · Brooks · 1 inch · 24h estimate/);
+  assert.doesNotMatch(html, /since last clear/);
   try {
     setDisplayLanguage('zh-CN', zh);
     setDisplayUnits({ depth: 'cm' });

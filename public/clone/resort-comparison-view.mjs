@@ -142,17 +142,17 @@ export function renderTimelineDetail(board, selectedDay) {
 function timelineObservation(row) {
   const { station, reading } = row.observation;
   const short = { 54: 'Campbell', 23: 'East Shed', 5: 'Heather Mdws' }[station.stid] || station.name;
-  const amount = depthNumber(reading?.value ?? 0);
+  const amount = reading ? depthNumber(reading.value) : null;
   const observedAt = reading?.observedAt;
   const when = Number.isFinite(observedAt) ? formatTime(observedAt) : '';
   const compactTime = displayLanguage === 'en' ? when.replace(/(?::00)?\s*(AM|PM)$/i, (_, period) => period[0].toLowerCase()) : when;
   const stale = reading?.state === 'stale';
-  const title = [t('NWAC snow-board accumulation (since last clear)'), t(station.name),
-    reading ? timelineUnit(amount) : t('No snow-board reading'),
-    reading && rangeTime(observedAt), stale && t('Stale reading')].filter(Boolean).join(' · ');
+  const title = [t('NWAC snow-board accumulation'), t(station.name),
+    reading ? timelineUnit(amount) : t('No usable 24h snow-depth record'),
+    reading && t('24h estimate'), reading && rangeTime(observedAt), stale && t('Stale reading')].filter(Boolean).join(' · ');
   return `<div class="timeline-reading" data-observation-state="${reading?.state || 'unavailable'}" title="${escape(title)}">
     <span class="compare-sr-only">${escape(title)}</span>
-    <span aria-hidden="true">${escape(shortDepth(amount))}</span>
+    <span aria-hidden="true">${amount === null ? '—' : escape(shortDepth(amount))}</span>
     <small aria-hidden="true">${escape(t(short))}${!stale && compactTime ? ' · ' + escape(compactTime) : ''}</small>
     ${stale ? `<small class="timeline-stale" aria-hidden="true">${escape([compactTime, t('Stale')].filter(Boolean).join(' · '))}</small>` : ''}
   </div>`;
@@ -255,8 +255,8 @@ function renderTimeline(board, selectedDay) {
   </section>
   <div class="compare-foot timeline-foot">
     <details id="compare-timeline-sources" class="compare-sources"><summary id="compare-timeline-sources-button"><span>${t('Sources & updates')}</span>${icon('caret-right-bold', 'compare-chevron')}</summary>
-      <p>${t('NWAC measures snow-board accumulation since the board was last cleared.')}</p>
-      <p>${t('Missing values display as zero. Select a day to check availability, models, and collection time.')}</p>
+      <p>${t('The 24h estimate is the latest NWAC snow depth minus the lowest depth in that window.')}</p>
+      <p>${t('Missing forecast values display as zero. Select a day to check availability, models, and collection time.')}</p>
       <ul>${board.rows.map(({ resort, source }) => `<li><strong>${escape(resort.name)}</strong><span>${Number.isFinite(source?.fetchedAt) ? escape(t('{0} {1} {2} PT', source.status === 'stale' ? t('Saved') : t('Collected'), formatDate(source.fetchedAt), formatTime(source.fetchedAt))) : t('No saved forecast')}</span></li>`).join('')}</ul>
       <button id="compare-refresh" data-compare-refresh aria-disabled="${board.rows.some(r => r.loading)}">${board.rows.some(r => r.loading) ? t('Checking…') : t('Check saved forecasts')}</button>
     </details>

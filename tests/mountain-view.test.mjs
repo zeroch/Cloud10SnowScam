@@ -10,7 +10,7 @@ const view = await import('data:text/javascript;base64,' + Buffer.from(source).t
 const H = 3_600_000, NOW = Date.parse('2026-11-03T20:30:00Z');
 const data = resort => ({ resort, generatedAt: NOW, models: [{ id: 'a', label: 'Model A', points: Array.from({ length: 400 }, (_, i) => ({ time: Date.parse('2026-11-03T08:00:00Z') + i * H, snowIn: 0.01 })) }],
   sources: [{ id: 'forecast', status: 'cached', fetchedAt: NOW, refreshAfterMs: H }, { id: 'nwac', status: 'cached', fetchedAt: NOW, refreshAfterMs: H }, { id: 'wsdot', status: 'cached', fetchedAt: NOW, refreshAfterMs: H }], stations: [], snowLevels: [],
-  morning: { station: { ...MORNING_RESORTS[resort.id].station, snowfall24h: { value: 2.4, observedAt: NOW - 2 * H }, depth: { value: 12, observedAt: NOW - H }, depthGain24h: { value: 1, observedAt: NOW - H }, temperature: { value: 33, observedAt: NOW - 4 * H } },
+  morning: { station: { ...MORNING_RESORTS[resort.id].station, snowfall24h: { value: 12, observedAt: NOW - 2 * H }, depth: { value: 12, observedAt: NOW - H }, depthGain24h: { value: 1, observedAt: NOW - H }, temperature: { value: 33, observedAt: NOW - 4 * H } },
     road: { passName: 'Stevens Pass US 2', condition: '<script>bad</script>', directions: [{ direction: 'Eastbound', message: 'Chains advised' }], issuedAt: null, url: 'https://wsdot.com/travel/real-time/mountainpasses/stevens' },
     roadLink: 'https://wsdot.com/travel/real-time/mountainpasses/stevens' } });
 
@@ -70,20 +70,28 @@ test('a saved road report with an unknown issue time also reports overdue collec
   assert.match(html, /saved report.*update overdue/i);
 });
 
-test('morning conditions distinguish snow-board accumulation, depth gain, and total depth', () => {
+test('morning conditions show the depth-derived estimate in one NWAC accumulation row', () => {
   assert.equal(typeof view.morningConditions, 'function');
   const html = view.morningConditions(ageSnapshot(data(RESORTS[0]), NOW), { now: NOW });
   assert.match(html, /Nearby station · Brooks/);
   assert.match(html, /NWAC · 4,800 ft/);
   assert.match(html, /Snow depth<\/span>\s*<strong>12<span> in<\/span><\/strong><small>Observed/);
-  assert.match(html, /NWAC snow-board accumulation \(since last clear\)<\/span>\s*<strong>2\.4<span> in<\/span><\/strong><small>Observed/);
-  assert.match(html, /24h snow depth gain<\/span>\s*<strong>1<span> in<\/span><\/strong><small>Estimated/);
-  assert.doesNotMatch(html, /Past 24h snow accumulation/);
+  assert.match(html, /NWAC snow-board accumulation<\/span>\s*<strong>1<span> in<\/span><\/strong><small>24h estimate/);
+  assert.equal((html.match(/<strong>12<span> in<\/span><\/strong>/g) || []).length, 1);
+  assert.doesNotMatch(html, /24h snow depth gain|since last clear/);
   assert.match(html, /report time unavailable/i); assert.match(html, /Chains advised/);
   assert.match(html, /id="nwac-station-link"[^>]*href="https:\/\/nwac\.us\/weather\/stations\/stevens-pass-brooks"/);
   assert.match(html, /id="wsdot-road-link"/);
   assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/); assert.doesNotMatch(html, /<script>/);
   assert.match(html, /stale/i);
+});
+
+test('a legacy board value alone leaves the accumulation estimate unavailable', () => {
+  const snapshot = data(RESORTS[0]);
+  delete snapshot.morning.station.depthGain24h;
+  const html = view.morningConditions(ageSnapshot(snapshot, NOW));
+  assert.match(html, /NWAC snow-board accumulation<\/span>\s*<strong>Unavailable<\/strong><small>No usable 24h snow-depth record/);
+  assert.equal((html.match(/<strong>12<span> in<\/span><\/strong>/g) || []).length, 1);
 });
 
 test('missing morning data produces explicit unavailable states for each resort', () => {
@@ -93,7 +101,6 @@ test('missing morning data produces explicit unavailable states for each resort'
     const previous = { ...snapshot.morning, station: { name: 'Old station', triplet: '791:WA:SNTL', depth: snapshot.morning.station.depth } };
     for (const morning of [undefined, previous]) {
       const html = view.morningConditions({ ...snapshot, morning });
-      assert.match(html, /no snow-board reading/i);
       assert.match(html, /No usable 24h snow-depth record/);
       assert.doesNotMatch(html, /12 in|Old station/);
     }
