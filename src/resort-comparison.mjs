@@ -65,7 +65,7 @@ function subtotalCategory(days) {
 function stationObservation(data, resort) {
   const station = MORNING_RESORTS[resort.id].station;
   const report = data.morning?.station;
-  const reading = report?.stid === station.stid ? report.snowfall24h : null;
+  const reading = report?.stid === station.stid ? report.depthGain24h : null;
   return { station, reading: finite(reading?.value) && reading.value >= 0 ? reading : null };
 }
 

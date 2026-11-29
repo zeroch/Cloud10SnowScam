@@ -178,15 +178,14 @@ export function morningConditions(data) {
   const fetchedAt = source('wsdot')?.fetchedAt;
   return `<article class="mountain-panel mountain-conditions" aria-labelledby="morning-heading"><div class="mountain-panel-heading"><div><p class="mountain-eyebrow">${t('BEFORE YOU GO')}</p><h2 id="morning-heading">${t('Mountain &amp; road conditions')}</h2></div><span class="mountain-heading-tag">${t('Observations')}</span></div><div class="mountain-condition-grid"><section class="mountain-observation"><div class="mountain-condition-title"><span class="mountain-condition-icon" aria-hidden="true">✳</span><div><h3>${t('Nearby station · {0}', escape(station.name))}</h3><p>${t('NWAC · {0} ft', station.elevationFt.toLocaleString('en-US'))}</p></div></div><div class="mountain-readings">
       <div class="mountain-reading-wide">
-        <span>${t('24h snow depth gain')}</span>${reading(station.depthGain24h, 'in', {
-          format: depthNumber, unavailable: t('No usable 24h snow-depth record'), freshLabel: t('Estimated'),
+        <span>${t('NWAC snow-board accumulation')}</span>${reading(station.depthGain24h, 'in', {
+          format: depthNumber, unavailable: t('No usable 24h snow-depth record'), freshLabel: t('24h estimate'),
         })}
       </div>
-      <div class="mountain-reading-wide"><span>${t('NWAC snow-board accumulation (since last clear)')}</span>${reading(station.snowfall24h, 'in', { format: depthNumber, unavailable: t('No snow-board reading') })}</div>
       <div><span>${t('Snow depth')}</span>${reading(station.depth, 'in')}</div>
       <div><span>${t('Air temperature')}</span>${reading(station.temperature, '°F')}</div>
     </div>
-    <p class="mountain-footnote">${t('Depth gain compares the latest snow depth with the lowest reading in the preceding 24 hours. Settling, wind and melt affect the estimate.')}</p><a id="nwac-station-link" class="mountain-source-link" href="${escape(stationUrl(config.station))}" target="_blank" rel="noreferrer">${t('View NWAC station ↗')}</a></section><section class="mountain-road"><div class="mountain-condition-title"><span class="mountain-condition-icon mountain-road-icon" aria-hidden="true">↗</span><div><h3>${t('Drive · {0}', escape(config.road.passName))}</h3><p class="mountain-road-age">${escape(reportAge)}${finite(fetchedAt) ? t(' · retrieved {0}', escape(timestamp(fetchedAt))) : ''}</p></div></div><div class="mountain-road-details">${road && displayLanguage === 'zh-CN' ? `<p class="mountain-footnote">${t('English road report')}</p>` : ''}${roadDetails}</div><p class="mountain-footnote">${t('WSDOT corridor report; it may not cover the entire route or resort access.')}</p><a id="wsdot-road-link" class="mountain-source-link" href="${escape(config.road.url)}" target="_blank" rel="noreferrer">${t('Check WSDOT report ↗')}</a></section></div></article>`;
+    <p class="mountain-footnote">${t('The 24h estimate is the latest NWAC snow depth minus the lowest depth in that window.')}</p><a id="nwac-station-link" class="mountain-source-link" href="${escape(stationUrl(config.station))}" target="_blank" rel="noreferrer">${t('View NWAC station ↗')}</a></section><section class="mountain-road"><div class="mountain-condition-title"><span class="mountain-condition-icon mountain-road-icon" aria-hidden="true">↗</span><div><h3>${t('Drive · {0}', escape(config.road.passName))}</h3><p class="mountain-road-age">${escape(reportAge)}${finite(fetchedAt) ? t(' · retrieved {0}', escape(timestamp(fetchedAt))) : ''}</p></div></div><div class="mountain-road-details">${road && displayLanguage === 'zh-CN' ? `<p class="mountain-footnote">${t('English road report')}</p>` : ''}${roadDetails}</div><p class="mountain-footnote">${t('WSDOT corridor report; it may not cover the entire route or resort access.')}</p><a id="wsdot-road-link" class="mountain-source-link" href="${escape(config.road.url)}" target="_blank" rel="noreferrer">${t('Check WSDOT report ↗')}</a></section></div></article>`;
 }
 
 const forecastIcon = name => `<span class="tomorrow-icon tomorrow-icon-${name}" aria-hidden="true"></span>`;
@@ -435,12 +434,12 @@ function resortSnowfallCard(data, state) {
   const { daytime, remaining, opening } = resortSnowfallForecast(data, now);
   const station = MORNING_RESORTS[resortFor(data).id].station;
   const reported = data.morning?.station;
-  const reading = reported?.stid === station.stid ? reported.snowfall24h : null;
-  const observed = reading?.state === 'fresh' && finite(reading.value) && reading.value >= 0 &&
-    finite(reading.observedAt) && reading.observedAt <= now;
-  const report = resortSnowfallMetric(t('NWAC snow-board accumulation'), observed ? depthNumber(reading.value) : null,
-    observed ? t('Since last clear · as of {0}', timestamp(reading.observedAt)) : '',
-    observed ? '' : t('No recent snow-board reading'));
+  const estimate = reported?.stid === station.stid ? reported.depthGain24h : null;
+  const available = estimate?.state === 'fresh' && finite(estimate.value) && estimate.value >= 0 &&
+    finite(estimate.observedAt) && estimate.observedAt <= now;
+  const report = resortSnowfallMetric(t('NWAC snow-board accumulation'), available ? depthNumber(estimate.value) : null,
+    available ? t('24h estimate · as of {0}', timestamp(estimate.observedAt)) : '',
+    available ? '' : t('No recent 24h estimate'));
   const { blendedIn } = remaining.estimate;
   const { min, max, count } = remaining.snow;
   const showRange = count >= 2 && blendedIn >= min && blendedIn <= max;
@@ -449,7 +448,7 @@ function resortSnowfallCard(data, state) {
     : remaining.forecastState === 'stale' ? t('Saved forecast · update overdue') : '';
   const forecast = resortSnowfallMetric(t('Still expected to fall'), forecastAmount,
     snowfallWindow(remaining.start, remaining.end), forecastStatus);
-  const observationSource = observed ? `<p class="live-caption">${t('NWAC · {0}', escape(station.name))} · ${escape(timestamp(reading.observedAt))}</p>` : '';
+  const observationSource = available ? `<p class="live-caption">${t('NWAC · {0}', escape(station.name))} · ${escape(timestamp(estimate.observedAt))}</p>` : '';
   return `<article class="cloud-tomorrow" id="live-overnight" aria-labelledby="night-headline">
     ${mountainHeading(data)}
     <div class="forecast-section-heading"><h2 id="tomorrow-snow-label">${t('Today')}</h2><p>${formatDate(now)}</p></div>

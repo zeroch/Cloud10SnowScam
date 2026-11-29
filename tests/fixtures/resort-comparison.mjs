@@ -78,7 +78,8 @@ export function resortTimelineFixture(now = TIMELINE_NOW, overrides = {}) {
     }));
     data.sources.push({ id: 'nwac', status: 'cached', fetchedAt: now, refreshAfterMs: 6 * HOUR });
     data.morning = { station: { ...MORNING_RESORTS[resort.id].station,
-      snowfall24h: index === 2 ? null : { value: [3,0,0,2][index], observedAt: now - (index === 3 ? 5.25 : .75) * HOUR },
+      snowfall24h: { value: 12, observedAt: now - HOUR },
+      depthGain24h: index === 2 ? null : { value: [1, 0, 0, 2][index], observedAt: now - (index === 3 ? 5.25 : .75) * HOUR },
     } };
   });
   return entries;
