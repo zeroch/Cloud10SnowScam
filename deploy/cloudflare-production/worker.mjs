@@ -1,7 +1,6 @@
 import { dashboard, jobFor, sample } from '../cloudflare-pilot/worker.mjs';
 import { RESORTS, MORNING_RESORTS, getResort, resortCacheKey, stationUrl } from 'cloud10-release/src/config.mjs';
-import { parseNwac } from 'cloud10-release/src/provider-core.mjs';
-import { parseRoadReports } from 'cloud10-release/src/morning-sources.mjs';
+import { parseMorningStation, parseRoadReports, stationHistoryUrl } from 'cloud10-release/src/morning-sources.mjs';
 import { buildAdvice } from 'cloud10-release/src/advice.mjs';
 import { COLLECTION_INTERVAL } from 'cloud10-release/src/time.mjs';
 
@@ -25,19 +24,8 @@ export async function runScheduled(event, db, upstream = fetch, clock = Date.now
 function stationJob(resort) {
   const { station } = MORNING_RESORTS[resort.id];
   return {
-    key: stationKey(station), provider: 'nwac', url: stationUrl(station), accept: 'text/html', text: true,
-    parse(html, now) {
-      const [observation] = parseNwac(html, { slug: station.slug, stations: [station] });
-      const rows = observation.rows.filter(row => row.time <= now + 5 * minute);
-      const latest = field => {
-        const row = rows.find(item => Number.isFinite(item[field]));
-        return row ? { value: row[field], observedAt: row.time } : null;
-      };
-      const depth = latest('depthIn'), temperature = latest('temperatureF');
-      const snowfall24h = observation.hasSnowBoard && !observation.snowBlocked ? latest('boardIn') : null;
-      if (!depth && !temperature && !snowfall24h) throw Error('NWAC station returned no usable measurements');
-      return { depth, temperature, snowfall24h };
-    },
+    key: stationKey(station), provider: 'nwac', url: stationHistoryUrl(station), accept: 'text/html', text: true,
+    parse: (html, now) => parseMorningStation(html, station, now),
   };
 }
 
@@ -89,7 +77,7 @@ async function morning(db, resort, now) {
   ].map(({ row, ...info }) => ({ ...info, fetchedAt: row?.fetched_ms ?? null, refreshAfterMs: COLLECTION_INTERVAL,
     status: !row ? 'unavailable' : row.outcome === 'ok' && now - row.fetched_ms < COLLECTION_INTERVAL ? 'cached' : 'stale',
     snapshotId: row?.slot ?? null, error: null }));
-  return { morning: { station: { ...station, snowfall24h: raw?.snowfall24h ?? null, depth: raw?.depth ?? null,
+  return { morning: { station: { ...station, snowfall24h: raw?.snowfall24h ?? null, depth: raw?.depth ?? null, depthGain24h: raw?.depthGain24h ?? null,
     temperature: raw?.temperature ?? null }, road: report ? { ...report, url: road.url } : null, roadLink: road.url }, sources };
 }
 

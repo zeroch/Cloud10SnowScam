@@ -28,6 +28,7 @@ export function ageSnapshot(data, now) {
         ...morning.station,
         snowfall24h: ageReading(morning.station?.snowfall24h),
         depth: ageReading(morning.station?.depth),
+        depthGain24h: ageReading(morning.station?.depthGain24h),
         temperature: ageReading(morning.station?.temperature),
       },
       road: morning.road ? { ...morning.road, reportState } : null,
