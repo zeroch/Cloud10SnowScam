@@ -116,3 +116,23 @@ test('successful retrieval and next due time use request completion time', async
   assert.equal(result.fetchedAt, 1000);
   assert.equal(result.nextAttemptAt, 61_000);
 });
+
+test('saved station data follows a shorter interval after reopening the cache', async t => {
+  let clock = 500;
+  const { db, open } = await setup(t, { clock: () => clock });
+  const HOUR = 60 * M;
+  await db.get('morning-nwac-50', async () => ({ depth: 12 }), 6 * HOUR, { now: 0, minAttemptIntervalMs: 6 * HOUR });
+  db.close();
+  const restarted = open();
+  const key = 'morning-nwac-50';
+  const next = () => ({ depth: 13 });
+  const justBefore = await restarted.get(key, next, HOUR, { now: HOUR - 1, minAttemptIntervalMs: HOUR });
+  assert.equal(justBefore.nextAttemptAt, HOUR);
+  assert.deepEqual(justBefore.data, { depth: 12 });
+  clock = HOUR + 500;
+  const due = await restarted.get(key, next, HOUR, { now: HOUR, minAttemptIntervalMs: HOUR });
+  assert.equal(due.status, 'fresh');
+  assert.deepEqual(due.data, { depth: 13 });
+  assert.equal(due.fetchedAt, HOUR + 500);
+  assert.equal(due.nextAttemptAt, 2 * HOUR);
+});
