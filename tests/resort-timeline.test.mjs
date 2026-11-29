@@ -101,11 +101,15 @@ test('the 15-day view renders one date axis and localized units at an equivalent
   assert.match(html, /Remaining today/);
   assert.match(html, /15″/);
   assert.match(html, /10 in/);
+  assert.match(html, /class="timeline-observed-label">Snow board<\/span>/);
+  assert.match(html, /NWAC snow-board accumulation \(since last clear\)/);
+  assert.doesNotMatch(html, /Past 24h snow accumulation/);
   try {
     setDisplayLanguage('zh-CN', zh);
     setDisplayUnits({ depth: 'cm' });
     const translated = renderComparison(result);
     assert.match(translated, /第 6 至 10 天/);
+    assert.match(translated, /class="timeline-observed-label">测雪板<\/span>/);
     assert.match(translated, /25\.4 厘米/);
     assert.match(translated, /39\s?厘米/);
     const heights = page => [...page.matchAll(/--timeline-bar-height:([\d.]+)%/g)].map(match => match[1]);

@@ -336,7 +336,7 @@ test('Tomorrow leads with forecast facts and keeps detailed model evidence in a 
   assert.match(html, /data-tomorrow-horizon="5"/);
 });
 
-test('resort Today names the opening forecast and separates it from the past 24h report', () => {
+test('resort Today names the opening forecast and gives the board its own accumulation window', () => {
   const now = Date.parse('2026-10-16T13:00Z');
   const snapshot = overnightFixture({ now });
   snapshot.morning = { station: { stid: '50', snowfall24h: { value: 4, observedAt: now, state: 'fresh' } } };
@@ -348,9 +348,9 @@ test('resort Today names the opening forecast and separates it from the past 24h
   const [card, details] = html.split('<details id="tomorrow-details"');
   assert.match(card, /Today<\/h2><p>Fri, Oct 16<\/p>/);
   assert.match(card, /Still expected to fall[\s\S]*?1–3[\s\S]*?6:00 AM–8:00 AM · Fri, Oct 16 PT/);
-  assert.match(card, /Already accumulated[\s\S]*?<strong>4<\/strong>[\s\S]*?Past 24h report · as of Fri, Oct 16 6:00 AM PT/);
-  assert.doesNotMatch(card, /No recent snowfall report/);
-  assert.ok(card.indexOf('Still expected to fall') < card.indexOf('Already accumulated'));
+  assert.match(card, /NWAC snow-board accumulation[\s\S]*?<strong>4<\/strong>[\s\S]*?Since last clear · as of Fri, Oct 16 6:00 AM PT/);
+  assert.doesNotMatch(card, /Past 24h report|No recent snow-board reading/);
+  assert.ok(card.indexOf('Still expected to fall') < card.indexOf('NWAC snow-board accumulation'));
   assert.match(details, /Opening forecast[\s\S]*?8:00 AM/);
   assert.match(details, /Personal snow rating: Good/);
   assert.doesNotMatch(details, /data-target-inches=/);
@@ -368,9 +368,9 @@ test('resort Today leads with reported zero by day and keeps the next opening fo
   });
   const current = { ...state, page: 'stevens', now };
   const [card, details] = view.summary(snapshot, current).split('<details id="tomorrow-details"');
-  assert.match(card, /Already accumulated[\s\S]*?<strong>0<\/strong>[\s\S]*?Past 24h report · as of Fri, Oct 16 10:00 AM PT/);
+  assert.match(card, /NWAC snow-board accumulation[\s\S]*?<strong>0<\/strong>[\s\S]*?Since last clear · as of Fri, Oct 16 10:00 AM PT/);
   assert.match(card, /Still expected to fall[\s\S]*?0–1[\s\S]*?11:00 AM–4:00 PM · Fri, Oct 16 PT/);
-  assert.ok(card.indexOf('Already accumulated') < card.indexOf('Still expected to fall'));
+  assert.ok(card.indexOf('NWAC snow-board accumulation') < card.indexOf('Still expected to fall'));
   assert.match(details, /Opening forecast[\s\S]*?Fri, Oct 16 4:00 PM PT → Sat, Oct 17 8:00 AM PT[\s\S]*?7 in/);
 
   snapshot.sources[0].status = 'stale';
@@ -380,7 +380,7 @@ test('resort Today leads with reported zero by day and keeps the next opening fo
   snapshot.morning.station.snowfall24h.state = 'stale';
   snapshot.models.forEach(model => model.points.find(point => point.time === now + H).snowIn = null);
   const missing = view.summary(snapshot, current).split('<details id="tomorrow-details"')[0];
-  assert.match(missing, /Already accumulated[\s\S]*?No recent snowfall report/);
+  assert.match(missing, /NWAC snow-board accumulation[\s\S]*?No recent snow-board reading/);
   assert.match(missing, /Still expected to fall[\s\S]*?Forecast unavailable/);
 });
 

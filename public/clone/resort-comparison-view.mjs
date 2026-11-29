@@ -147,7 +147,7 @@ function timelineObservation(row) {
   const when = Number.isFinite(observedAt) ? formatTime(observedAt) : '';
   const compactTime = displayLanguage === 'en' ? when.replace(/(?::00)?\s*(AM|PM)$/i, (_, period) => period[0].toLowerCase()) : when;
   const stale = reading?.state === 'stale';
-  const title = [t('Past 24h snow accumulation'), 'NWAC', t(station.name),
+  const title = [t('NWAC snow-board accumulation (since last clear)'), t(station.name),
     reading ? timelineUnit(amount) : t('No snow-board reading'),
     reading && rangeTime(observedAt), stale && t('Stale reading')].filter(Boolean).join(' · ');
   return `<div class="timeline-reading" data-observation-state="${reading?.state || 'unavailable'}" title="${escape(title)}">
@@ -225,14 +225,14 @@ function renderTimeline(board, selectedDay) {
   </header>
   <section class="timeline-report" aria-label="${t('15-day snowfall')}">
     <div class="timeline-mobile-heading">
-      <span class="timeline-observed-label">${t('24h')}</span>
+      <span class="timeline-observed-label">${t('Snow board')}</span>
       <p id="timeline-current-range" class="timeline-current-range" aria-live="polite">${rangeLabel(board.blocks[board.stage - 1])}</p>
     </div>
     <div id="timeline-scroll" class="timeline-scroll" tabindex="0" role="region" aria-label="${t('15-day snowfall timeline, scroll horizontally for later days')}" aria-describedby="timeline-keyboard">
       <p id="timeline-keyboard" class="compare-sr-only">${t('Swipe or use the arrow keys to compare later dates.')}</p>
       <div class="timeline-content">
         <div class="timeline-heading" aria-hidden="true">
-          <span class="timeline-observed-label">${t('24h')}</span>
+          <span class="timeline-observed-label">${t('Snow board')}</span>
           ${board.blocks.map((block, index) => `<span data-timeline-stage="${index + 1}">${rangeLabel(block)}</span>`).join('')}
         </div>
         <ul class="timeline-list" aria-label="${t('Resort snowfall by day')}">${board.rows.map(row => timelineResort(row, board, selectedDay)).join('')}</ul>
@@ -255,7 +255,7 @@ function renderTimeline(board, selectedDay) {
   </section>
   <div class="compare-foot timeline-foot">
     <details id="compare-timeline-sources" class="compare-sources"><summary id="compare-timeline-sources-button"><span>${t('Sources & updates')}</span>${icon('caret-right-bold', 'compare-chevron')}</summary>
-      <p>${t('The NWAC 24-hour board measures snow since it was last cleared.')}</p>
+      <p>${t('NWAC measures snow-board accumulation since the board was last cleared.')}</p>
       <p>${t('Missing values display as zero. Select a day to check availability, models, and collection time.')}</p>
       <ul>${board.rows.map(({ resort, source }) => `<li><strong>${escape(resort.name)}</strong><span>${Number.isFinite(source?.fetchedAt) ? escape(t('{0} {1} {2} PT', source.status === 'stale' ? t('Saved') : t('Collected'), formatDate(source.fetchedAt), formatTime(source.fetchedAt))) : t('No saved forecast')}</span></li>`).join('')}</ul>
       <button id="compare-refresh" data-compare-refresh aria-disabled="${board.rows.some(r => r.loading)}">${board.rows.some(r => r.loading) ? t('Checking…') : t('Check saved forecasts')}</button>

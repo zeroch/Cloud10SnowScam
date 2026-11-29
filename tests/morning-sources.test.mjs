@@ -45,6 +45,7 @@ test('each resort selects its NWAC station and corridor, and sensor ages are ind
   } };
   const aged = ageSnapshot(data, NOW);
   assert.equal(aged.morning.station.snowfall24h?.state, 'fresh');
+  assert.equal(aged.morning.station.depthGain24h, null);
   assert.equal(aged.morning.station.depth.state, 'stale');
   assert.equal(aged.morning.station.temperature.state, 'fresh');
   assert.equal(aged.morning.road.reportState, 'unknown');
@@ -73,6 +74,8 @@ test('scheduled collection reads NWAC stations independently and dashboard reads
   await runtime.collectOnce();
 
   assert.equal(urls.filter(url => url.startsWith('https://nwac.us/weather/stations/')).length, 3);
+  assert.ok(urls.filter(url => url.startsWith('https://nwac.us/weather/stations/'))
+    .every(url => new URL(url).searchParams.get('period') === '48h'));
   assert.equal(urls.filter(url => url.includes('TravelInfoMtPassReports')).length, 1);
   assert.ok(urls.every(url => !url.includes('awdbRestApi')));
   const count = urls.length;
@@ -90,6 +93,50 @@ test('scheduled collection reads NWAC stations independently and dashboard reads
   assert.equal(summit.morning.station.depth.value, 4);
   assert.equal(summit.morning.station.snowfall24h, null);
   assert.equal(crystal.morning.road, null);
+});
+
+test('Brooks replay separates 24-hour SnoHt gain from the carried-over board reading', async t => {
+  const observedAt = Date.parse('2026-11-27T18:00:00-08:00');
+  // NWAC SnoHt, newest first, for the 25 inclusive hours in issue #28.
+  const depths = [12, 12, 12, 12, 12, 12, 11, 11, 12, 11, 12, 12, 12, 12, 12, 12, 12, 12, 11, 12, 11, 12, 12, 12, 12];
+  const observations = depths.map((depth, i) => [observedAt - i * H, depth, 31, 12]);
+  const runtime = createRuntime({ databasePath: ':memory:', resorts: RESORTS.slice(0, 1), now: () => observedAt, morningEnabled: true,
+    fetchFn: async url => url.includes('/stevens-pass-brooks')
+      ? stationPage('50', [...observations, [observedAt - 25 * H, 5, 31, 12], [observedAt + H, 15, 31, 15]])
+      : new Response(null, { status: 503 }),
+  });
+  t.after(() => runtime.stop());
+  await runtime.collectOnce();
+  const data = await runtime.loadDashboard({ resortId: 'stevenspass' });
+  const { station } = ageSnapshot(data, observedAt).morning;
+  assert.deepEqual(station.depthGain24h, { value: 1, observedAt, state: 'fresh' });
+  assert.deepEqual(station.snowfall24h, { value: 12, observedAt, state: 'fresh' });
+  assert.deepEqual(station.depth, { value: 12, observedAt, state: 'fresh' });
+  assert.equal(ageSnapshot(data, observedAt + 3 * H).morning.station.depthGain24h.state, 'stale');
+});
+
+test('SnoHt gain preserves zero and requires usable depth at each hour', async t => {
+  const observedAt = NOW - H / 2;
+  const rows = Array.from({ length: 25 }, (_, i) => [observedAt - i * H, 12, 32]);
+  const cases = [
+    ['zero gain ending at the last depth reading', [[observedAt + H, null, 33], ...rows], { value: 0, observedAt }],
+    ['missing start hour', rows.slice(0, -1), null],
+    ['missing interior hour', rows.filter((_, i) => i !== 12), null],
+    ['invalid depth', rows.map((row, i) => i === 12 ? [row[0], -7999, 32] : row), null],
+    ['abrupt one-hour drop', rows.map((row, i) => i === 12 ? [row[0], 0, 32] : [row[0], 20, 32]), null],
+  ];
+  for (const [name, observations, expected] of cases) {
+    await t.test(name, async ctx => {
+      const runtime = createRuntime({ databasePath: ':memory:', resorts: RESORTS.slice(0, 1), now: () => observedAt + H, morningEnabled: true,
+        fetchFn: async url => url.includes('/stevens-pass-brooks') ? stationPage('50', observations) : new Response(null, { status: 503 }),
+      });
+      ctx.after(() => runtime.stop());
+      await runtime.collectOnce();
+      const { morning: { station } } = await runtime.loadDashboard({ resortId: 'stevenspass' });
+      assert.deepEqual(station.depthGain24h, expected);
+      assert.equal(station.snowfall24h, null);
+    });
+  }
 });
 
 test('a failed NWAC or WSDOT refresh keeps that feed’s last reading and timestamp', async t => {

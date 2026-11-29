@@ -30,10 +30,15 @@ const stationTime = start + 39 * minute;
 const stid = '50', key = 'nwac:50_snow_depth';
 const columns = [{ key, stid, source: 'nwac', variable: 'snow_depth', unit: 'in' },
   { key: 'air', stid, source: 'nwac', variable: 'air_temp', unit: '°F' }];
-const rows = [{ timestamp: stationTime, values: { [key]: 0, air: 32 } }];
+const rows = Array.from({ length: 25 }, (_, i) => ({ timestamp: stationTime - i * hour, values: { [key]: i === 0 ? 12 : 11, air: 32 } }));
 const frame = '1:' + JSON.stringify({ columns, rows }) + '\n';
-const station = () => new Response('<script>self.__next_f.push(' + JSON.stringify([1, frame]) + ')</script>');
+let requestedStationUrl;
+const station = url => {
+  requestedStationUrl = url;
+  return new Response('<script>self.__next_f.push(' + JSON.stringify([1, frame]) + ')</script>');
+};
 await run(stationTime, station);
+assert.equal(new URL(requestedStationUrl).searchParams.get('period'), '48h');
 const env = { DB: db, ASSETS: { fetch: request => new Response(new URL(request.url).pathname) } };
 const get = (path, now = stationTime) => handleProduction(new Request('https://release.example' + path), env, now);
 sql.prepare('INSERT INTO pilot_cycles(slot,scheduled_ms,finished_ms) VALUES(0,?,?)').run(start, start + 1000);
@@ -42,7 +47,8 @@ assert.equal(health.collector.running, true);
 assert.equal(health.collector.lastScheduledAt, start);
 assert.equal(health.collector.productionLastScheduledAt, stationTime);
 const reading = await (await get('/api/dashboard')).json();
-assert.deepEqual(reading.morning.station.depth, { value: 0, observedAt: stationTime });
+assert.deepEqual(reading.morning.station.depth, { value: 12, observedAt: stationTime });
+assert.deepEqual(reading.morning.station.depthGain24h, { value: 1, observedAt: stationTime });
 assert.equal(reading.morning.station.snowfall24h, null);
 assert.equal((await get('/?resort=mtbaker')).headers.get('content-type'), 'text/html; charset=utf-8');
 assert.equal(await (await get('/?resort=mtbaker')).text(), '/pages/favorites-mtbaker.body');
