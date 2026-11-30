@@ -89,6 +89,8 @@ test('hourly card localizes snowfall and gives each weather glyph a visible key'
   assert.match(html, /逐小时预报/);
   assert.match(html, /class="hourly-total"><strong>2.54 厘米/);
   assert.match(html, /第 1–6 小时，共 36 小时/);
+  assert.match(html, /天气和降雪量来自 ECMWF · 降雪高度采用 NWS 网格预报，四舍五入到百英尺/);
+  assert.match(html, /附近山坡和山口的雨雪分界高度可能不同。/);
   const [grid, key] = html.split('<div class="hourly-footer">');
   assert.equal(grid.match(/role="img"/g).length, 36);
   for (const [, name] of grid.matchAll(/hourly-weather\.svg#([^"]+)"/g)) {
@@ -100,10 +102,12 @@ test('hourly card localizes snowfall and gives each weather glyph a visible key'
 
 test('folded snowfall flags a stale ECMWF snapshot independently of NWS snow levels', () => {
   const data = { resort: RESORT, models: [], sources: [{ id: 'forecast', status: 'cached' }, { id: 'nws', status: 'stale' }] };
-  const summary = () => renderHourlyForecast(data, { now }).split('</summary>')[0];
-  assert.doesNotMatch(summary(), /stale forecast/);
+  const html = renderHourlyForecast(data, { now });
+  assert.doesNotMatch(html.split('</summary>')[0], /stale forecast/);
+  assert.match(html, /Weather and snowfall from ECMWF · Grid snow level from NWS \(stale\), rounded to 100 ft/);
+  assert.match(html, /The rain–snow line can vary across nearby slopes and passes\./);
   data.sources[0].status = 'stale';
-  assert.match(summary(), /36-hour snowfall · stale forecast/);
+  assert.match(renderHourlyForecast(data, { now }).split('</summary>')[0], /36-hour snowfall · stale forecast/);
 });
 
 test('rounded ranges do not imply a spread smaller than displayed precision', () => {

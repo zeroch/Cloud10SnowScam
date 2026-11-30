@@ -88,6 +88,9 @@ export function renderHourlyForecast(data, state) {
     const status = data.sources?.find(source => source.id === id)?.status;
     return status === 'stale' || status === 'unavailable' ? `${name} (${t(status)})` : name;
   };
+  const weatherSource = t('Weather and snowfall from {0}', sourceLabel('forecast', 'ECMWF'));
+  const levelSource = t('Grid snow level from {0}, rounded to 100 ft', sourceLabel('nws', 'NWS'));
+  const levelCadence = intervalHours ? ' · ' + t('{0}-hour intervals', intervalHours) : '';
   const staleModel = data.sources?.some(s => s.id === 'forecast' && s.status === 'stale');
   const totalCaption = staleModel ? t('36-hour snowfall · stale forecast') : t('36-hour snowfall');
   return `<details id="hourly-card" class="hourly-card" open>
@@ -117,7 +120,7 @@ export function renderHourlyForecast(data, state) {
         <button type="button" id="hourly-earlier" aria-controls="hourly-grid" aria-label="${t('Previous six hours')}" disabled>←</button>
         <span role="status" class="hourly-position">${positionLabel(0, hours.length)}</span>
         <button type="button" id="hourly-later" aria-controls="hourly-grid" aria-label="${t('Next six hours')}">→</button>
-      </div><small id="hourly-source">${sourceLabel('forecast', 'ECMWF')} · ${t('Snow level from {0}, rounded to 100 ft', sourceLabel('nws', 'NWS'))}${intervalHours ? ' · ' + t('{0}-hour intervals', intervalHours) : ''}</small></div>
+      </div><small id="hourly-source">${weatherSource} · ${levelSource}${levelCadence}<br>${t('The rain–snow line can vary across nearby slopes and passes.')}</small></div>
       <div class="hourly-key"><strong>${t('Bands before rounding')} (${t('ft')}) · ${point} ${number(data.resort.elevationFt)}</strong>${levelKey}</div>
       <div class="hourly-key"><strong>${t('Icon key')}</strong>${weatherKey}</div>
     </div>
