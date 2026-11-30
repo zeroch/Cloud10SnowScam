@@ -118,7 +118,12 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 .cloud-page .live-daily-snow[data-snow-available="false"] .live-snow-track{background:transparent;border:1px dashed #91a8b4}
 .cloud-page .live-daily-level,.cloud-page .live-daily thead .live-daily-level-heading{text-align:left}
 .cloud-page .live-daily-level{font-variant-numeric:tabular-nums}
-.cloud-page .live-daily-level strong{color:#283744;font-size:14px}
+:is(.hourly-card, .live-daily) [data-level-band="blue"] { --swatch: #3476b2; --band-ink: #164c7d; --band-fill: #dfedfe; }
+:is(.hourly-card, .live-daily) [data-level-band="purple"] { --swatch: #8552ae; --band-ink: #633387; --band-fill: #efe5fb; }
+:is(.hourly-card, .live-daily) [data-level-band="green"] { --swatch: #2b8051; --band-ink: #1e5c36; --band-fill: #e0f1e6; }
+.cloud-page .live-daily-level strong{
+  display:inline-block;padding:3px 8px;border-radius:4px;color:var(--band-ink);background:var(--band-fill);font-size:14px;white-space:nowrap
+}
 .cloud-page .live-night-row{background:#f7f8f9}
 .forecast-chart-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px}
 .forecast-chart-toolbar .live-primary-metrics{display:flex;gap:8px;margin:0;flex:1 1 auto}

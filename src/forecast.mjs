@@ -183,36 +183,52 @@ export function forecastPeriods(start, end) {
   return periods;
 }
 
+function medianSnowLevel(samples) {
+  samples.sort((a, b) => a.feet - b.feet);
+  let remaining = samples.reduce((total, sample) => total + sample.duration, 0) / 2;
+  for (const [index, sample] of samples.entries()) {
+    remaining -= sample.duration;
+    if (remaining < 0) return sample.feet;
+    if (remaining === 0) return (sample.feet + samples[index + 1].feet) / 2;
+  }
+  return null;
+}
+
 export function createDailySnowLevel(data, elevationFt) {
   const status = id => data.sources?.find(source => source.id === id)?.status ?? 'unavailable';
-  const official = status('nws') === 'unavailable' ? [] : (data.snowLevels ?? []);
-  const models = status('forecast') === 'unavailable' ? [] : data.models;
+  const official = (status('nws') === 'unavailable' ? [] : data.snowLevels ?? [])
+    .filter(interval => finite(interval.feet) && interval.feet >= 0 && interval.start < interval.end)
+    .sort((a, b) => a.start - b.start);
+  const models = status('forecast') === 'unavailable' ? [] : (data.models ?? []);
   const wetBulbAt = id => new Map((models.find(model => model.id === id)?.points ?? [])
     .map(point => [point.time, point.wetBulbF]));
   const ifs = wetBulbAt('ecmwf_ifs025'), hrrr = wetBulbAt('gfs_hrrr'), gfs = wetBulbAt('gfs_global');
 
-  return (start, end) => {
-    const intervals = official.filter(period => period.start < end && period.end > start);
-    const nws = summarizeSnowLevel(intervals, start, end);
-    const hasNws = nws.min !== null;
-    const estimateSources = new Set();
-    const estimated = [];
-    if (!nws.complete) {
-      for (let time = Math.floor(start / HOUR) * HOUR; time < end; time += HOUR) {
-        const from = Math.max(start, time), to = Math.min(end, time + HOUR);
-        if (hasNws && summarizeSnowLevel(intervals, from, to).complete) continue;
-        const ifsWetBulbF = ifs.get(time);
-        const blended = blendedSnowLevel(elevationFt, ifsWetBulbF, hrrr.get(time));
-        const useGfs = !finite(ifsWetBulbF);
-        const feet = blended ?? projectSnowLevel(elevationFt, useGfs ? gfs.get(time) : ifsWetBulbF);
-        if (feet === null) continue;
-        // The wet-bulb forecast is an instantaneous value at the start of this hour.
-        estimated.push({ start: from, end: to, feet });
-        estimateSources.add(blended !== null ? 'HRRR + IFS' : useGfs ? 'GFS' : 'ECMWF IFS');
-      }
+  function addEstimates(samples, start, end) {
+    if (end <= start) return;
+    for (let time = Math.floor(start / HOUR) * HOUR; time < end; time += HOUR) {
+      const ifsWetBulbF = ifs.get(time);
+      const feet = blendedSnowLevel(elevationFt, ifsWetBulbF, hrrr.get(time))
+        ?? projectSnowLevel(elevationFt, finite(ifsWetBulbF) ? ifsWetBulbF : gfs.get(time));
+      if (feet === null) continue;
+      const duration = Math.min(end, time + HOUR) - Math.max(start, time);
+      samples.push({ feet, duration });
     }
-    const level = estimated.length ? summarizeSnowLevel([...intervals, ...estimated], start, end) : nws;
-    return { ...level, hasNws, estimateSources: [...estimateSources] };
+  }
+
+  return (start, end) => {
+    const samples = [];
+    let cursor = start;
+    // Weight each value by the time it represents and estimate only gaps in the official intervals.
+    for (const interval of official) {
+      const from = Math.max(cursor, interval.start), to = Math.min(end, interval.end);
+      if (to <= from) continue;
+      addEstimates(samples, cursor, from);
+      samples.push({ feet: interval.feet, duration: to - from });
+      cursor = to;
+    }
+    addEstimates(samples, cursor, end);
+    return medianSnowLevel(samples);
   };
 }
 
