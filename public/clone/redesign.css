@@ -20,7 +20,7 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{position:sticky;top:
 .cloud-page .os-card{margin-bottom:30px}.cloud-page .os-card>header{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding:0 0 12px!important}.cloud-page .os-card>header h2{margin:0}.cloud-page .Card__body{background:var(--club-sheet);border:1px solid var(--club-rule);border-radius:10px;padding:18px!important}.cloud-section-jump{display:inline-flex;align-items:center;min-height:44px;color:var(--club-seal);font-size:13px;font-weight:700;text-decoration:none}.cloud-section-jump:hover{text-decoration:underline;text-underline-offset:3px}.cloud-page .forecast-context>summary,.cloud-page .forecast-period-focus>summary,.cloud-page .horizon-detail-link,.cloud-page .live-data-details>summary{color:var(--club-seal)}
 /* Closed native disclosures do not paint their contents; keep their layout out of the flow too. */
 .cloud-tomorrow .tomorrow-details:not([open])>.tomorrow-details-body{display:none}
-.cloud-page .cloud-night-models thead th{font-size:12px;text-transform:none;letter-spacing:0}.cloud-page .live-daily thead th{color:var(--club-secondary)}.cloud-page .live-snow-cell strong{color:#195b8d!important}
+.cloud-page .cloud-night-models thead th{font-size:12px;text-transform:none;letter-spacing:0}.cloud-page .live-daily thead th{color:var(--club-secondary)}
 .cloud-page .live-slot a{color:var(--club-seal)}
 .cloud-page .live-heat-missing{background:#edf1f2;color:#526773}
 .forecast-morning-note{max-width:35em;color:var(--club-secondary);font-size:14px;line-height:1.45;margin:0}
@@ -52,8 +52,6 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{position:sticky;top:
 @media(min-width:960px){
   .cloud-page .live-daily{min-width:0}
   .cloud-page .live-daily :is(th,td){padding-inline:8px}
-  .cloud-page .live-daily-snow{min-width:160px}
-  .cloud-page .live-daily th:nth-child(4),.cloud-page .live-daily td:nth-last-child(6){min-width:130px}
 }
 @media(max-width:759px){
   .cloud-tomorrow .forecast-tomorrow-card{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px}

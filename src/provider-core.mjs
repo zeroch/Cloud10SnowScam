@@ -73,7 +73,7 @@ export function parseForecast(json) {
     const snow = field('snowfall'), temperature = field('temperature_2m'), precip = field('precipitation');
     const wind = field('wind_speed_10m'), gust = field('wind_gusts_10m');
     const cloud = json.hourly_units[`cloud_cover_${model.id}`] === '%' ? field('cloud_cover') : null;
-    const usesWetBulb = model.id === 'ecmwf_ifs025' || model.id === 'gfs_hrrr';
+    const usesWetBulb = ['ecmwf_ifs025', 'gfs_hrrr', 'gfs_global'].includes(model.id);
     const wetBulb = usesWetBulb && json.hourly_units[`wet_bulb_temperature_2m_${model.id}`] === '°F'
       ? field('wet_bulb_temperature_2m') : null;
     const points = json.hourly.time.map((time, i) => {

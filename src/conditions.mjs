@@ -4,6 +4,24 @@ export const finite = value => typeof value === 'number' && Number.isFinite(valu
 export const round = (value, places = 1) => Math.round(value * 10 ** places) / 10 ** places;
 const minmax = values => values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
 
+export function projectSnowLevel(elevationFt, wetBulbF) {
+  if (!finite(elevationFt) || !finite(wetBulbF)) return null;
+  const wetBulbC = (wetBulbF - 32) / 1.8;
+  // Project the 0.5°C wet-bulb height using a fixed 6.5°C/km lapse rate.
+  const feet = elevationFt + (wetBulbC - 0.5) / (0.0065 * 0.3048);
+  return Math.max(0, Number(feet.toPrecision(15)));
+}
+
+export function blendedSnowLevel(elevationFt, ifsWetBulbF, hrrrWetBulbF) {
+  if (!finite(ifsWetBulbF) || !finite(hrrrWetBulbF)) return null;
+  return projectSnowLevel(elevationFt, (ifsWetBulbF + hrrrWetBulbF) / 2);
+}
+
+export function roundSnowLevel(feet) {
+  // Account for floating-point noise at the midpoint between 100-ft increments.
+  return feet === null ? null : Math.round(Number(feet.toPrecision(15)) / 100) * 100;
+}
+
 export function summarizeModel(points, start, end) {
   const expectedHours = Math.max(0, (end - start) / HOUR);
   const unique = new Map(points.filter(p => finite(p.time) && p.time > start && p.time <= end).map(p => [p.time, p]));
