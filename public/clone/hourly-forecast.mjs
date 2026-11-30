@@ -44,7 +44,7 @@ function hourLabels(hours, zone) {
 const positionLabel = (index, count) => t('Hours {0}–{1} of {2}', index + 1, index + VISIBLE_HOURS, count);
 
 export function renderHourlyForecast(data, state) {
-  const { hours, totalSnowIn, bands, intervalHours } = hourlyForecast(data, state.now);
+  const { hours, totalSnowIn, bands } = hourlyForecast(data, state.now);
   const { days, headers, zoneName, range } = hourLabels(hours, data.resort.timezone ?? ZONE);
   const point = escape(t(data.resort.pointLabel));
   const decimal = new Intl.NumberFormat(displayLanguage, { maximumFractionDigits: 2 });
@@ -84,16 +84,12 @@ export function renderHourlyForecast(data, state) {
     ['purple', t('Purple {0}–{1}', number(bands.purpleMin), number(bands.purpleMax))],
     ['green', t('Green >{0}', number(bands.purpleMax))],
   ].map(([band, label]) => `<span data-level-band="${band}"><i aria-hidden="true"></i>${label}</span>`).join('');
-  const sourceLabel = (id, name) => {
-    const status = data.sources?.find(source => source.id === id)?.status;
-    return status === 'stale' || status === 'unavailable' ? `${name} (${t(status)})` : name;
-  };
-  const weatherSource = t('Weather and snowfall from {0}', sourceLabel('forecast', 'ECMWF'));
-  const levelSource = t('Grid snow level from {0}, rounded to 100 ft', sourceLabel('nws', 'NWS'));
-  const estimatedLevelSource = t('Snow level estimate uses an equal blend of {0} wet-bulb temperatures.', sourceLabel('forecast', 'HRRR + IFS'));
-  const levelCadence = intervalHours ? ' · ' + t('{0}-hour intervals', intervalHours) : '';
-  const staleModel = data.sources?.some(s => s.id === 'forecast' && s.status === 'stale');
-  const totalCaption = staleModel ? t('36-hour snowfall · stale forecast') : t('36-hour snowfall');
+  const forecastStatus = data.sources?.find(source => source.id === 'forecast')?.status;
+  const sourceLabel = name => forecastStatus === 'stale' || forecastStatus === 'unavailable'
+    ? `${name} (${t(forecastStatus)})` : name;
+  const weatherSource = t('Weather and snowfall from {0}', sourceLabel('ECMWF'));
+  const estimatedLevelSource = t('Snow level estimate uses an equal blend of {0} wet-bulb temperatures.', sourceLabel('HRRR + IFS'));
+  const totalCaption = forecastStatus === 'stale' ? t('36-hour snowfall · stale forecast') : t('36-hour snowfall');
   return `<details id="hourly-card" class="hourly-card" open>
     <summary id="hourly-toggle"><h2>${t('Hourly forecast')}</h2><span class="hourly-range">${range}</span>
       <span class="hourly-total"><strong>${snow(totalSnowIn)}${totalSnowIn === null ? '' : ' ' + depthUnit}</strong><small>${totalCaption}</small></span>
@@ -111,7 +107,6 @@ export function renderHourlyForecast(data, state) {
           }))}
           ${row('Snowfall', depthUnit, h => ({ value: snow(h.snowIn) }))}
           ${row('Estimated snow level', t('ft'), h => levelCell(h.estimatedSnowLevelFt, h.estimatedLevelBand))}
-          ${row('NWS snow level', t('ft'), h => levelCell(h.snowLevelFt, h.levelBand))}
           ${row('Wind', t('mph'), h => ({ value: number(h.windMph, 1) }))}
           ${row('Cloud cover', '%', h => ({ value: number(h.cloudPct) + (h.cloudPct === null ? '' : `<meter min="0" max="100" value="${h.cloudPct}" aria-hidden="true"></meter>`) }))}
         </tbody>
@@ -122,7 +117,7 @@ export function renderHourlyForecast(data, state) {
         <button type="button" id="hourly-earlier" aria-controls="hourly-grid" aria-label="${t('Previous six hours')}" disabled>←</button>
         <span role="status" class="hourly-position">${positionLabel(0, hours.length)}</span>
         <button type="button" id="hourly-later" aria-controls="hourly-grid" aria-label="${t('Next six hours')}">→</button>
-      </div><small id="hourly-source">${weatherSource} · ${levelSource}${levelCadence}<br>
+      </div><small id="hourly-source">${weatherSource}<br>
         ${estimatedLevelSource} ${t('The rain–snow line can vary across nearby slopes and passes.')}</small></div>
       <div class="hourly-key"><strong>${t('Bands before rounding')} (${t('ft')}) · ${point} ${number(data.resort.elevationFt)}</strong>${levelKey}</div>
       <div class="hourly-key"><strong>${t('Icon key')}</strong>${weatherKey}</div>

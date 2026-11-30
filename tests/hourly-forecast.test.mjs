@@ -10,12 +10,11 @@ function dashboard(at = start) {
     time: at + i * HOUR, snowIn: 0, precipIn: 0, temperatureF: 36, windMph: i, cloudPct: i,
   }));
   return {
-    resort: RESORTS[0], sources: [{ id: 'forecast', status: 'cached' }, { id: 'nws', status: 'fresh' }],
+    resort: RESORTS[0],
     models: [
       { id: 'gfs_global', points: points.map(p => ({ ...p, snowIn: 10, windMph: 95 })) },
       { id: 'ecmwf_ifs025', points },
     ],
-    snowLevels: [{ start: at, end: at + 3 * HOUR, feet: 2800 }],
   };
 }
 
@@ -37,7 +36,7 @@ test('ECMWF amounts end each displayed hour while temperature, wind and cloud st
   assert.equal(hourlyForecast(data, start).hours[0].time, start);
 });
 
-test('missing coverage stays independent by field, model and source', () => {
+test('missing coverage stays independent by field and model', () => {
   const data = dashboard();
   assert.equal(hourlyForecast(data, start).totalSnowIn, 0);
   data.models[1].points[1].windMph = null;
@@ -53,20 +52,18 @@ test('missing coverage stays independent by field, model and source', () => {
   result = hourlyForecast(data, start);
   assert.ok(result.hours.every(h => h.temperatureF === null));
   assert.ok(result.hours.every(h => h.snowIn === null && h.windMph === null && h.weather === 'unknown'));
-  assert.deepEqual(result.hours.slice(0, 4).map(h => h.snowLevelFt), [2800, 2800, 2800, null]);
-  data.snowLevels = [{ start: start + HOUR / 2, end: start + 2 * HOUR, feet: 0 }];
-  assert.deepEqual(hourlyForecast(data, start).hours.slice(0, 3).map(h => h.snowLevelFt), [null, 0, null]);
 });
 
-test('snow level uses whole feet relative to each resort with inclusive blue and purple boundaries', () => {
+test('estimated snow-level bands use whole feet relative to each resort', () => {
   const offsets = [-2001, -2000, -1999, -301, -300, 0, 100, 300, 301];
+  const points = offsets.map((offset, i) => ({
+    time: start + i * HOUR,
+    wetBulbF: 32.9 + (offset + 0.01) * 1.8 * 0.0065 * 0.3048,
+  }));
+  const models = [{ id: 'ecmwf_ifs025', points }, { id: 'gfs_hrrr', points }];
   for (const resort of RESORTS) {
-    const data = { ...dashboard(), resort };
-    data.snowLevels = offsets.map((offset, i) => ({
-      start: start + i * HOUR, end: start + (i + 1) * HOUR, feet: resort.elevationFt + offset + 0.01,
-    }));
-    const { hours } = hourlyForecast(data, start);
-    assert.deepEqual(hours.slice(0, 10).map(h => h.levelBand),
+    const { hours } = hourlyForecast({ resort, models }, start);
+    assert.deepEqual(hours.slice(0, 10).map(h => h.estimatedLevelBand),
       ['blue', 'blue', 'neutral', 'neutral', 'purple', 'purple', 'purple', 'purple', 'green', 'missing']);
   }
 });
@@ -85,7 +82,6 @@ test('estimated snow level blends matching HRRR and IFS hours at each resort for
       [resort.elevationFt, resort.elevationFt + 600, null, null, 0, null]);
     assert.deepEqual(hours.slice(0, 6).map(h => h.estimatedLevelBand),
       ['purple', 'green', 'missing', 'missing', 'blue', 'missing']);
-    assert.deepEqual(hours.slice(0, 4).map(h => h.snowLevelFt), [2800, 2800, 2800, null]);
   }
 });
 
