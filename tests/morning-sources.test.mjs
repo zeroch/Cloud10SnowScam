@@ -95,6 +95,76 @@ test('scheduled collection reads NWAC stations independently and dashboard reads
   assert.equal(crystal.morning.road, null);
 });
 
+test('the local collector refreshes station observations hourly and other feeds every six hours', async t => {
+  let clock = NOW;
+  const urls = [];
+  const fetchFn = async input => {
+    const url = new URL(input);
+    urls.push(url);
+    if (url.hostname === 'nwac.us') {
+      const rows = Array.from({ length: 25 }, (_, i) => [clock - i * H, clock === NOW && i > 0 ? 11 : 12, 31, 12]);
+      return stationPage('50', rows);
+    }
+    if (url.pathname.startsWith('/points/')) {
+      return Response.json({ properties: { forecastGridData: 'https://api.weather.gov/gridpoints/SEW/123,45' } });
+    }
+    if (url.pathname.startsWith('/gridpoints/')) {
+      return Response.json({ properties: { updateTime: new Date(clock).toISOString(), snowLevel: {
+        uom: 'wmoUnit:ft', values: [{ validTime: new Date(clock).toISOString() + '/P7D', value: 2000 }],
+      } } });
+    }
+    if (url.hostname === 'data.wsdot.wa.gov') return Response.json(roads);
+    return new Response(null, { status: 503 });
+  };
+  const runtime = createRuntime({ databasePath: ':memory:', resorts: RESORTS.slice(0, 1), now: () => clock, fetchFn, morningEnabled: true });
+  t.after(() => runtime.stop());
+  await runtime.collectOnce();
+  const initial = await runtime.loadDashboard();
+  assert.equal(initial.morning.station.depthGain24h.value, 1);
+  const intervals = Object.fromEntries(initial.sources.map(source => [source.id, source.refreshAfterMs]));
+  assert.deepEqual([intervals.nwac, intervals.forecast, intervals.nws, intervals.wsdot], [H, 6 * H, 6 * H, 6 * H]);
+  urls.length = 0;
+
+  clock = NOW + H - 1;
+  await runtime.collectOnce();
+  assert.equal(urls.length, 0);
+  for (const hour of [1, 2, 3, 4, 5]) {
+    clock = NOW + hour * H;
+    await Promise.all([runtime.collectOnce(), runtime.collectOnce()]);
+    assert.deepEqual(urls.splice(0).map(url => url.hostname), ['nwac.us']);
+    const saved = await runtime.loadDashboard();
+    assert.deepEqual(saved.morning.station.depthGain24h, { value: 0, observedAt: clock });
+    assert.equal(urls.length, 0);
+  }
+  clock = NOW + 6 * H;
+  await runtime.collectOnce();
+  assert.deepEqual(urls.map(url => url.hostname).sort(), ['api.open-meteo.com', 'api.weather.gov', 'data.wsdot.wa.gov', 'nwac.us']);
+});
+
+test('the optional Stevens Pass station views share the hourly Brooks collection', async t => {
+  let clock = NOW;
+  const brooksRequests = [];
+  const fetchFn = async input => {
+    const url = new URL(input);
+    if (!url.pathname.endsWith('/stevens-pass-brooks')) return new Response(null, { status: 503 });
+    brooksRequests.push(url);
+    return stationPage('50', Array.from({ length: 25 }, (_, i) => [clock - i * H, 12, 31, 12]));
+  };
+  const runtime = createRuntime({ databasePath: ':memory:', resorts: RESORTS.slice(0, 1), now: () => clock,
+    fetchFn, morningEnabled: true, nwacEnabled: true });
+  t.after(() => runtime.stop());
+  for (const hour of [0, 1]) {
+    clock = NOW + hour * H;
+    await runtime.collectOnce();
+    assert.equal(brooksRequests.length, hour + 1);
+    assert.equal(brooksRequests.at(-1).searchParams.get('period'), '48h');
+    const data = await runtime.loadDashboard();
+    const brooks = data.stations.find(station => station.id === 'brooks');
+    assert.equal(brooks.rows[0].time, clock);
+    assert.deepEqual(data.morning.station.depthGain24h, { value: 0, observedAt: clock });
+  }
+});
+
 test('Brooks replay separates 24-hour SnoHt gain from the carried-over board reading', async t => {
   const observedAt = Date.parse('2026-11-27T18:00:00-08:00');
   // NWAC SnoHt, newest first, for the 25 inclusive hours in issue #28.
@@ -145,7 +215,9 @@ test('a failed NWAC or WSDOT refresh keeps that feed’s last reading and timest
   const fetchFn = async input => {
     const url = String(input);
     calls.push(url);
-    if (url.includes('/stevens-pass-brooks')) return stationPage('50', [[clock, failStation ? -2 : 12, failStation ? null : 32, failStation ? null : 5]]);
+    if (url.includes('/stevens-pass-brooks')) return failStation
+      ? new Response('', { status: 429, headers: { 'Retry-After': '7200' } })
+      : stationPage('50', [[clock, 12, 32, 5]]);
     if (url.includes('TravelInfoMtPassReports')) return failRoad ? new Response('', { status: 503 }) : Response.json(roads);
     return new Response('', { status: 503 });
   };
@@ -153,12 +225,27 @@ test('a failed NWAC or WSDOT refresh keeps that feed’s last reading and timest
   t.after(() => runtime.stop());
   await runtime.collectOnce();
 
-  failRoad = true;
-  const firstBatch = calls.length;
-  clock += 6 * H - 1;
+  failStation = true;
+  clock += H;
   await runtime.collectOnce();
-  assert.equal(calls.length, firstBatch);
-  clock++;
+  const stationFailure = ageSnapshot(await runtime.loadDashboard({ resortId: 'stevenspass' }), clock);
+  assert.equal(stationFailure.sources.find(s => s.id === 'wsdot')?.status, 'cached');
+  assert.equal(stationFailure.sources.find(s => s.id === 'nwac')?.status, 'stale');
+  assert.equal(stationFailure.sources.find(s => s.id === 'nwac').fetchedAt, NOW);
+  assert.deepEqual(stationFailure.morning.station.depth, { value: 12, observedAt: NOW, state: 'stale' });
+  assert.deepEqual(stationFailure.morning.station.snowfall24h, { value: 5, observedAt: NOW, state: 'stale' });
+
+  failStation = false;
+  const callsAtFailure = calls.length;
+  clock += H;
+  await runtime.collectOnce();
+  assert.equal(calls.length, callsAtFailure, 'Retry-After skips the next hourly poll');
+  clock += H;
+  await runtime.collectOnce();
+  assert.deepEqual(calls.slice(callsAtFailure).map(url => new URL(url).hostname), ['nwac.us']);
+
+  failRoad = true;
+  clock = NOW + 6 * H;
   await runtime.collectOnce();
   const roadFailure = ageSnapshot(await runtime.loadDashboard({ resortId: 'stevenspass' }), clock);
   assert.equal(roadFailure.sources.find(s => s.id === 'wsdot').status, 'stale');
@@ -167,15 +254,4 @@ test('a failed NWAC or WSDOT refresh keeps that feed’s last reading and timest
   assert.equal(roadFailure.morning.road.reportState, 'unknown');
   assert.equal(roadFailure.morning.road.condition, '<b>icy</b>');
   assert.equal(roadFailure.morning.station.depth.value, 12);
-
-  failRoad = false;
-  failStation = true;
-  clock += 6 * H;
-  await runtime.collectOnce();
-  const stationFailure = ageSnapshot(await runtime.loadDashboard({ resortId: 'stevenspass' }), clock);
-  assert.equal(stationFailure.sources.find(s => s.id === 'wsdot').status, 'cached');
-  assert.equal(stationFailure.sources.find(s => s.id === 'nwac')?.status, 'stale');
-  assert.equal(stationFailure.sources.find(s => s.id === 'nwac').fetchedAt, NOW + 6 * H);
-  assert.deepEqual(stationFailure.morning.station.depth, { value: 12, observedAt: NOW + 6 * H, state: 'stale' });
-  assert.deepEqual(stationFailure.morning.station.snowfall24h, { value: 5, observedAt: NOW + 6 * H, state: 'stale' });
 });

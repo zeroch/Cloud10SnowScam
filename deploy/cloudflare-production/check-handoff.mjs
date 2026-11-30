@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { RESORTS, resortCacheKey } from '../../src/config.mjs';
+import { MORNING_RESORTS, RESORTS, resortCacheKey, stationUrl } from '../../src/config.mjs';
 
 const { collectProduction, handleProduction, runScheduled } = await import(pathToFileURL(resolve(process.argv[2])));
 const sql = new DatabaseSync(':memory:');
@@ -21,6 +21,7 @@ const db = { prepare, batch: statements => {
 const start = Date.parse('2026-11-26T05:52:18Z'), minute = 60_000, hour = 60 * minute;
 sql.prepare('INSERT INTO pilot_window VALUES(1,?)').run(start);
 const run = (time, upstream) => collectProduction(db, time, upstream, () => time);
+const hourlyStations = (time, upstream) => runScheduled({ cron: '31-34 * * * *', scheduledTime: time }, db, upstream, () => time);
 let calls = 0;
 const limited = () => { calls++; return new Response('busy', { status: 429, headers: { 'Retry-After': '3600' } }); };
 await run(start, limited);
@@ -30,14 +31,14 @@ const stationTime = start + 39 * minute;
 const stid = '50', key = 'nwac:50_snow_depth';
 const columns = [{ key, stid, source: 'nwac', variable: 'snow_depth', unit: 'in' },
   { key: 'air', stid, source: 'nwac', variable: 'air_temp', unit: '°F' }];
-const rows = Array.from({ length: 25 }, (_, i) => ({ timestamp: stationTime - i * hour, values: { [key]: i === 0 ? 12 : 11, air: 32 } }));
-const frame = '1:' + JSON.stringify({ columns, rows }) + '\n';
 let requestedStationUrl;
-const station = url => {
+const station = (observedAt, earlierDepth) => url => {
+  const rows = Array.from({ length: 25 }, (_, i) => ({ timestamp: observedAt - i * hour, values: { [key]: i === 0 ? 12 : earlierDepth, air: 32 } }));
+  const frame = '1:' + JSON.stringify({ columns, rows }) + '\n';
   requestedStationUrl = url;
   return new Response('<script>self.__next_f.push(' + JSON.stringify([1, frame]) + ')</script>');
 };
-await run(stationTime, station);
+await run(stationTime, station(stationTime, 11));
 assert.equal(new URL(requestedStationUrl).searchParams.get('period'), '48h');
 const env = { DB: db, ASSETS: { fetch: request => new Response(new URL(request.url).pathname) } };
 const get = (path, now = stationTime) => handleProduction(new Request('https://release.example' + path), env, now);
@@ -50,6 +51,27 @@ const reading = await (await get('/api/dashboard')).json();
 assert.deepEqual(reading.morning.station.depth, { value: 12, observedAt: stationTime });
 assert.deepEqual(reading.morning.station.depthGain24h, { value: 1, observedAt: stationTime });
 assert.equal(reading.morning.station.snowfall24h, null);
+
+const nextStationTime = stationTime + hour;
+await hourlyStations(nextStationTime, station(nextStationTime, 12));
+const nextReading = await (await get('/api/dashboard', nextStationTime)).json();
+assert.deepEqual(nextReading.morning.station.depthGain24h, { value: 0, observedAt: nextStationTime });
+assert.equal(nextReading.sources.find(source => source.id === 'nwac').refreshAfterMs, hour);
+assert.equal(nextReading.sources.find(source => source.id === 'wsdot').refreshAfterMs, 6 * hour);
+
+let failedStationRequests = 0;
+const throttleStation = () => {
+  failedStationRequests++;
+  return new Response('busy', { status: 429, headers: { 'Retry-After': '7200' } });
+};
+const failureTime = nextStationTime + hour;
+await hourlyStations(failureTime, throttleStation);
+await hourlyStations(failureTime + hour, throttleStation);
+assert.equal(failedStationRequests, 1, 'NWAC cooldown skips the next hourly request');
+const failedReading = await (await get('/api/dashboard', failureTime + hour)).json();
+assert.deepEqual(failedReading.morning.station.depthGain24h, { value: 0, observedAt: nextStationTime });
+assert.equal(failedReading.sources.find(source => source.id === 'nwac').status, 'stale');
+
 assert.equal((await get('/?resort=mtbaker')).headers.get('content-type'), 'text/html; charset=utf-8');
 assert.equal(await (await get('/?resort=mtbaker')).text(), '/pages/favorites-mtbaker.body');
 assert.equal(await (await get('/location/mtbaker/snow-summary')).text(), '/pages/detail-mtbaker.body');
@@ -80,7 +102,7 @@ const unavailable = url => {
   hosts.push(new URL(url).hostname);
   return new Response(null, { status: 503 });
 };
-for (const offset of [30 * minute, 38 * minute, hour, hour + 9 * minute]) {
+for (const offset of [30 * minute, 38 * minute, hour, hour + 8 * minute]) {
   await run(productionStart + offset, unavailable);
 }
 assert.deepEqual(hosts, [], 'old forecast, road and station cron ticks make no upstream requests');
@@ -99,6 +121,20 @@ const forecast = (await (await get('/api/resorts/mtbaker/dashboard', betweenCycl
 assert.equal(forecast.status, 'cached');
 assert.equal(forecast.refreshAfterMs, 6 * hour);
 
+const stationPaths = RESORTS.map(resort => new URL(stationUrl(MORNING_RESORTS[resort.id].station)).pathname);
+for (const offset of [hour, 2 * hour]) {
+  const collected = [];
+  const track = url => {
+    collected.push(new URL(url).pathname);
+    return new Response(null, { status: 503 });
+  };
+  for (let phase = 0; phase < 13; phase++) {
+    await hourlyStations(productionStart + offset + phase * minute, track);
+  }
+  await run(productionStart + offset + 9 * minute, track);
+  assert.deepEqual(collected, stationPaths, 'only the four NWAC stations are requested in intervening hours, with duplicates suppressed');
+}
+
 for (let phase = 0; phase < 13; phase++) {
   await run(productionStart + 6 * hour + phase * minute, unavailable);
 }
@@ -111,5 +147,7 @@ assert.deepEqual(hosts, [
 const overdue = productionStart + 7 * hour;
 await run(Math.floor(overdue / hour) * hour, unavailable);
 assert.equal((await get('/api/health', overdue)).status, 503, 'missed refreshes eventually fail health');
+const { triggers } = JSON.parse(readFileSync(new URL('./wrangler.example.jsonc', import.meta.url), 'utf8'));
+assert.deepEqual(triggers.crons, ['0 * * * *', '22-30 */6 * * *', '31-34 * * * *']);
 sql.close();
-console.log('Verified six-hour collections, health between cycles, pilot handoff, and browser routes.');
+console.log('Verified hourly NWAC and six-hour forecast and road collection, health, pilot handoff, and browser routes.');

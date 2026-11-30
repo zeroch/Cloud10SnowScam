@@ -179,7 +179,7 @@ export function morningConditions(data) {
   const fetchedAt = source('wsdot')?.fetchedAt;
   return `<article class="mountain-panel mountain-conditions" aria-labelledby="morning-heading"><div class="mountain-panel-heading"><div><p class="mountain-eyebrow">${t('BEFORE YOU GO')}</p><h2 id="morning-heading">${t('Mountain &amp; road conditions')}</h2></div><span class="mountain-heading-tag">${t('Observations')}</span></div><div class="mountain-condition-grid"><section class="mountain-observation"><div class="mountain-condition-title"><span class="mountain-condition-icon" aria-hidden="true">✳</span><div><h3>${t('Nearby station · {0}', escape(station.name))}</h3><p>${t('NWAC · {0} ft', station.elevationFt.toLocaleString('en-US'))}</p></div></div><div class="mountain-readings">
       <div class="mountain-reading-wide">
-        <span>${t('NWAC snow-board accumulation')}</span>${reading(station.depthGain24h, 'in', {
+        <span>${t('24H Snow')}</span>${reading(station.depthGain24h, 'in', {
           format: depthNumber, unavailable: t('No usable 24h snow-depth record'), freshLabel: t('24h estimate'),
         })}
       </div>
@@ -457,11 +457,16 @@ function resortSnowfallCard(data, state) {
   const station = MORNING_RESORTS[resortFor(data).id].station;
   const reported = data.morning?.station;
   const estimate = reported?.stid === station.stid ? reported.depthGain24h : null;
-  const available = estimate?.state === 'fresh' && finite(estimate.value) && estimate.value >= 0 &&
-    finite(estimate.observedAt) && estimate.observedAt <= now;
-  const report = resortSnowfallMetric(t('NWAC snow-board accumulation'), available ? depthNumber(estimate.value) : null,
-    available ? t('24h estimate · as of {0}', timestamp(estimate.observedAt)) : '',
-    available ? '' : t('No recent 24h estimate'));
+  const available = finite(estimate?.value);
+  const observedTime = available ? timestamp(estimate.observedAt) : '';
+  let estimatePeriod = '';
+  if (available) {
+    estimatePeriod = estimate.state === 'fresh'
+      ? t('24h estimate · as of {0}', observedTime)
+      : `${t('Stale reading')} · ${observedTime}`;
+  }
+  const report = resortSnowfallMetric(`<strong>${t('24H Snow')}</strong>`, available ? depthNumber(estimate.value) : null,
+    estimatePeriod, available ? '' : t('No recent 24h estimate'));
   const { blendedIn } = remaining.estimate;
   const { min, max, count } = remaining.snow;
   const showRange = count >= 2 && blendedIn >= min && blendedIn <= max;
@@ -470,7 +475,7 @@ function resortSnowfallCard(data, state) {
     : remaining.forecastState === 'stale' ? t('Saved forecast · update overdue') : '';
   const forecast = resortSnowfallMetric(t('Still expected to fall'), forecastAmount,
     snowfallWindow(remaining.start, remaining.end), forecastStatus);
-  const observationSource = available ? `<p class="live-caption">${t('NWAC · {0}', escape(station.name))} · ${escape(timestamp(estimate.observedAt))}</p>` : '';
+  const observationSource = available ? `<p class="live-caption">${t('NWAC · {0}', escape(station.name))} · ${escape(observedTime)}</p>` : '';
   return `<article class="cloud-tomorrow" id="live-overnight" aria-labelledby="night-headline">
     ${mountainHeading(data)}
     <div class="forecast-section-heading"><h2 id="tomorrow-snow-label">${t('Today')}</h2><p>${formatDate(now)}</p></div>

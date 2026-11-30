@@ -1,15 +1,19 @@
 import { createSqliteCache } from './sqlite-cache.mjs';
 import { createDashboardLoader } from './provider-core.mjs';
 import { RESORT, RESORTS, resortCacheKey } from './config.mjs';
-import { COLLECTION_INTERVAL } from './time.mjs';
+import { COLLECTION_INTERVAL, NWAC_COLLECTION_INTERVAL } from './time.mjs';
 import { createMorningSources } from './morning-sources.mjs';
 
 export function createRuntime({ databasePath, resorts = RESORTS, fetchFn = fetch, now = Date.now, tickMs = 60_000, nwacEnabled = false, morningEnabled = false, log = () => {} } = {}) {
   if (!databasePath) throw new Error('A persistent database path is required');
   if (!Number.isFinite(tickMs) || tickMs < 10) throw new Error('Invalid collector interval');
   const store = createSqliteCache(databasePath, { clock: now });
-  const options = { nwacEnabled, fetchFn, validateForecast: true, collectionIntervalMs: COLLECTION_INTERVAL };
-  const morningSources = morningEnabled ? createMorningSources(store, { fetchFn, now, resortIds: resorts.map(resort => resort.id) }) : null;
+  const morningSources = morningEnabled ? createMorningSources(store, {
+    fetchFn, now, resortIds: resorts.map(resort => resort.id), includeBrooksHistory: nwacEnabled,
+  }) : null;
+  const options = { nwacEnabled, fetchFn, validateForecast: true,
+    collectionIntervalMs: COLLECTION_INTERVAL, nwacCollectionIntervalMs: NWAC_COLLECTION_INTERVAL,
+    readBrooksHistory: nwacEnabled ? morningSources?.readBrooksHistory : undefined };
   const collectors = new Map(resorts.map(resort => [resort.id, createDashboardLoader(store, { ...options, resort })]));
   // Deliberately discard the loader and force flag at the HTTP boundary.
   const readers = new Map(resorts.map(resort => [resort.id, createDashboardLoader({ get: (key, _loader, ttl, settings) => store.read(key, ttl, settings) }, { ...options, resort })]));
@@ -29,13 +33,13 @@ export function createRuntime({ databasePath, resorts = RESORTS, fetchFn = fetch
     const before = store.stats(now()).openMeteoRequests24h;
     pending = (async () => {
       const results = [];
+      if (morningSources) await morningSources.collect();
       // Sequential resorts let a provider-wide Retry-After stop the next request.
       // Source failures are captured by the cache, so other providers still run.
       for (const collect of collectors.values()) {
         if (stopped) break;
         results.push(await collect({ now: now() }));
       }
-      if (!stopped && morningSources) await morningSources.collect();
       return results;
     })().then(results => {
       lastCycleAt = now(); lastError = null;

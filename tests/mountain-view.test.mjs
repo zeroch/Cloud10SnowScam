@@ -76,7 +76,7 @@ test('morning conditions show the depth-derived estimate in one NWAC accumulatio
   assert.match(html, /Nearby station · Brooks/);
   assert.match(html, /NWAC · 4,800 ft/);
   assert.match(html, /Snow depth<\/span>\s*<strong>12<span> in<\/span><\/strong><small>Observed/);
-  assert.match(html, /NWAC snow-board accumulation<\/span>\s*<strong>1<span> in<\/span><\/strong><small>24h estimate/);
+  assert.match(html, /24H Snow<\/span>\s*<strong>1<span> in<\/span><\/strong><small>24h estimate/);
   assert.equal((html.match(/<strong>12<span> in<\/span><\/strong>/g) || []).length, 1);
   assert.doesNotMatch(html, /24h snow depth gain|since last clear/);
   assert.match(html, /report time unavailable/i); assert.match(html, /Chains advised/);
@@ -90,7 +90,7 @@ test('a legacy board value alone leaves the accumulation estimate unavailable', 
   const snapshot = data(RESORTS[0]);
   delete snapshot.morning.station.depthGain24h;
   const html = view.morningConditions(ageSnapshot(snapshot, NOW));
-  assert.match(html, /NWAC snow-board accumulation<\/span>\s*<strong>Unavailable<\/strong><small>No usable 24h snow-depth record/);
+  assert.match(html, /24H Snow<\/span>\s*<strong>Unavailable<\/strong><small>No usable 24h snow-depth record/);
   assert.equal((html.match(/<strong>12<span> in<\/span><\/strong>/g) || []).length, 1);
 });
 

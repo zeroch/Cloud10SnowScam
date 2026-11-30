@@ -41,7 +41,15 @@ In the Worker’s **Settings → Domains & Routes**, enable **Version URLs**. An
 
 For a new installation, provision the Worker, D1, hostname and trigger once. Apply [the shared schema](../../deploy/cloudflare-pilot/schema.sql) followed by [the production schema](../../deploy/cloudflare-production/schema.sql). The example config includes the collector schedule. The separate [pilot configuration](../../deploy/cloudflare-pilot/wrangler.example.jsonc) describes the optional 24-hour measurement window.
 
-The production Worker records a D1 heartbeat on the hour. It collects upstream data from minute 22 through minute 34 at 00, 06, 12 and 18 UTC. The Worker enforces these windows for existing installations with more frequent triggers, so the six-hour cadence takes effect with the Worker release.
+The production Worker uses these UTC schedules.
+
+| Cron expression | Job |
+| --- | --- |
+| `0 * * * *` | D1 heartbeat each hour |
+| `22-30 */6 * * *` | Open-Meteo, NWS, and WSDOT at 00, 06, 12, and 18 UTC |
+| `31-34 * * * *` | One NWAC station per minute, with all four resorts collected each hour |
+
+When promoting the hourly NWAC release, set these expressions under the production Worker's **Settings → Triggers → Cron Triggers**. Apply them separately from the Worker version upload. After the schedule takes effect, check the per-resort station retrieval times in `/api/health` across consecutive hours. [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
 
 ## Verify locally
 
