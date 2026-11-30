@@ -38,10 +38,10 @@ export function setDisplayUnits(preferences) {
   };
 }
 
-export function convertWeather(value, sourceUnit) {
+export function convertWeather(value, sourceUnit, units = displayUnits) {
   if (!Number.isFinite(value)) return value;
-  if (sourceUnit === '°F' && displayUnits.temperature === 'C') return (value - 32) * 5 / 9;
-  if (sourceUnit === 'in' && displayUnits.depth === 'cm') return value * 2.54;
+  if (sourceUnit === '°F' && units.temperature === 'C') return (value - 32) * 5 / 9;
+  if (sourceUnit === 'in' && units.depth === 'cm') return value * 2.54;
   return value;
 }
 

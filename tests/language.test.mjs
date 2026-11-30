@@ -110,13 +110,15 @@ test('Chinese 15-day outlook preserves zero, missing coverage and the weighted b
   setDisplayLanguage('zh-CN', chinese);
   const hour = 3_600_000;
   const now = Date.parse('2026-11-03T20:30Z');
-  const start = Math.ceil(now / hour) * hour;
+  const start = Date.parse('2026-11-03T00:00Z');
   const data = { resort: RESORTS[0], sources: [{ id: 'forecast', status: 'cached', fetchedAt: now }], snowLevels: [],
     models: [{ id: 'ecmwf_ifs025', points: Array.from({ length: 160 }, (_, i) => ({ time: start + i * hour, snowIn: 0 })) }] };
   const html = view.extendedOutlook(data, { now });
   assert.match(html, /15 天降雪预报/);
   assert.match(html, /第 1 至 5 天<\/span>\s*<strong>0<small> 英寸/);
-  assert.match(html, /第 11 至 15 天<\/span>\s*<strong>暂无数据/);
+  assert.match(html, /第 6 至 10 天<\/span>\s*<strong>0<small> 英寸<\/small><\/strong>\s*<small>有 1 天数据，共 5 天/);
+  assert.match(html, /第 11 至 15 天<\/span>\s*<strong>—<\/strong>\s*<small>暂无预报/);
+  assert.match(html, /太平洋时间前一天下午 4 点至当天下午 4 点/);
   assert.match(html, /前 48 个预报小时内，ECMWF 和 HRRR 平分 80%/);
   assert.doesNotMatch(html, /No models|Unavailable|undefined/);
 });

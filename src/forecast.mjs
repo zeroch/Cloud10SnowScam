@@ -1,5 +1,5 @@
-import { t, convertWeather, depthNumber, depthThreshold, overnightTarget, weatherUnit } from './i18n.mjs';
-import { HOUR, localParts, localDayStart, nightWindow, formatTime } from './time.mjs';
+import { t, convertWeather, depthNumber, depthThreshold, displayUnits, overnightTarget, weatherUnit } from './i18n.mjs';
+import { HOUR, localParts, snowfallDayWindow, nightWindow, formatTime } from './time.mjs';
 import { finite, summarizeSnowLevel } from './conditions.mjs';
 import { MODELS, snowLevelBands } from './config.mjs';
 
@@ -82,6 +82,10 @@ export function createSnowfallBlend(data, now, models = data.models || []) {
 
 export function forecastRange(models, start, end, field = 'snowIn', options) {
   const rows = models.map(model => ({ id: model.id, label: model.label, ...intervalTotal(model.points, start, end, field, options) }));
+  return modelTotalRange(rows);
+}
+
+function modelTotalRange(rows) {
   const totals = rows.filter(m => m.complete).map(m => m.total);
   return { min: totals.length ? Math.min(...totals) : null, max: totals.length ? Math.max(...totals) : null,
     count: totals.length, contributingCount: rows.filter(row => row.covered > 0).length, models: rows };
@@ -93,27 +97,49 @@ export function modelMedian(range) {
   return totals.length ? totals.length % 2 ? totals[middle] : (totals[middle - 1] + totals[middle]) / 2 : null;
 }
 
-// Days and five-day blocks use the same hourly blend, including short-range
-// models where they have coverage. Ranges use complete individual model totals.
+function summarizeSnowfall(models, blend, start, end) {
+  const range = forecastRange(models, start, end);
+  return { ...range, median: modelMedian(range), blendedIn: blend(start, end) };
+}
+
+function sumSnowfall(amounts) {
+  return Number(amounts.reduce((sum, amount) => sum + amount, 0).toPrecision(15));
+}
+
+function summarizeAvailableDays(days) {
+  // Every daily summary uses the same model order. Compare only models that
+  // cover all of the dates included in the subtotal.
+  const rows = days[0].models.map(({ id, label }, index) => {
+    const periods = days.map(day => day.models[index]);
+    const covered = periods.reduce((sum, period) => sum + period.covered, 0);
+    const expected = periods.reduce((sum, period) => sum + period.expected, 0);
+    const partialTotal = sumSnowfall(periods.map(period => period.partialTotal));
+    const complete = covered === expected;
+    return { id, label, total: complete ? partialTotal : null, partialTotal, complete, covered, expected };
+  });
+  const range = modelTotalRange(rows);
+  return { ...range, median: modelMedian(range), blendedIn: sumSnowfall(days.map(day => day.blendedIn)) };
+}
+
 export function fifteenDayForecast(data, now) {
   const models = data.models || [];
   const blend = createSnowfallBlend(data, now, models);
-  const firstFullHour = Math.ceil(now / HOUR) * HOUR;
-  const summarize = (start, end) => {
-    const range = forecastRange(models, start, end);
-    return { ...range, median: modelMedian(range), blendedIn: blend(start, end) };
-  };
+  const firstDayOffset = now >= snowfallDayWindow(now).end ? 1 : 0;
   const days = Array.from({ length: 15 }, (_, index) => {
-    const calendarStart = localDayStart(now, index), end = localDayStart(now, index + 1);
-    const start = index === 0 ? Math.max(calendarStart, firstFullHour) : calendarStart;
-    return { calendarStart, start, end, partial: start > calendarStart,
-      ending: start >= end, ...summarize(start, end) };
+    const day = snowfallDayWindow(now, firstDayOffset + index);
+    return { ...day, ...summarizeSnowfall(models, blend, day.start, day.end) };
   });
-  const blocks = [[0, 4], [5, 9], [10, 14]].map(([first, last]) => ({
-    firstDay: first + 1, lastDay: last + 1,
-    start: days[first].start, end: days[last].end,
-    partial: days[first].partial, ...summarize(days[first].start, days[last].end),
-  }));
+  // Keep the unrounded totals and coverage for analysis and model comparisons.
+  const blocks = [[0, 4], [5, 9], [10, 14]].map(([first, last]) => {
+    const start = days[first].start, end = days[last].end;
+    const blockDays = days.slice(first, last + 1);
+    const availableDays = blockDays.filter(day => day.blendedIn !== null);
+    const coveredDays = availableDays.length;
+    const summary = coveredDays > 0 && coveredDays < blockDays.length
+      ? summarizeAvailableDays(availableDays)
+      : summarizeSnowfall(models, blend, start, end);
+    return { firstDay: first + 1, lastDay: last + 1, start, end, coveredDays, ...summary };
+  });
   return { days, blocks };
 }
 
@@ -145,14 +171,14 @@ export function comparisonSeries(data, ids, metric, start, end) {
 export function forecastPeriods(start, end) {
   if (!finite(start) || !finite(end) || end <= start) return [];
   const periods = [];
-  let previous = nightWindow(start, -1);
-  for (let offset = 0; previous.start < end; offset++) {
-    const night = nightWindow(start, offset);
-    for (const [kind, from, to] of [['Night', previous.start, previous.end], ['Day', previous.end, night.start]]) {
+  for (let offset = 0; ; offset++) {
+    const day = snowfallDayWindow(start, offset);
+    if (day.start >= end) break;
+    for (const [kind, from, to] of [['Night', day.start, day.daytimeStart], ['Day', day.daytimeStart, day.end]]) {
       if (to <= start || from >= end) continue;
-      periods.push({ kind, start: Math.max(start, from), end: Math.min(end, to), originalStart: from, originalEnd: to, partial: from < start || to > end });
+      periods.push({ kind, calendarStart: day.calendarStart, start: Math.max(start, from), end: Math.min(end, to),
+        originalStart: from, originalEnd: to, partial: from < start || to > end });
     }
-    previous = night;
   }
   return periods;
 }
@@ -184,11 +210,49 @@ export function snowAmount(value) {
   return finite(value) && value >= 0 ? String(Math.ceil(convertWeather(value, 'in'))) : t('Unavailable');
 }
 
+function formatSnowRange(min, max, withUnit = true) {
+  const span = min === max ? String(min) : `${min}–${max}`;
+  return withUnit ? t('{0} {1}', span, weatherUnit('in')) : span;
+}
+
 export function snowRange(range, withUnit = true) {
   if (!finite(range?.min) || !finite(range?.max) || range.min < 0 || range.max < range.min) return t('Unavailable');
-  const min = snowAmount(range.min), max = snowAmount(range.max);
-  const span = min === max ? min : min + '–' + max;
-  return withUnit ? t('{0} {1}', span, weatherUnit('in')) : span;
+  return formatSnowRange(snowAmount(range.min), snowAmount(range.max), withUnit);
+}
+
+export const MIN_DAILY_SNOWFALL_IN = 0.3;
+
+export function roundedDailySnowfall(value, unit = displayUnits.depth) {
+  if (!finite(value) || value < 0) return null;
+  if (value < MIN_DAILY_SNOWFALL_IN) return 0;
+  return Math.ceil(convertWeather(value, 'in', { depth: unit }));
+}
+
+export function dailySnowRange(range, withUnit = true) {
+  const min = roundedDailySnowfall(range?.min), max = roundedDailySnowfall(range?.max);
+  if (min === null || max === null || range.max < range.min) return t('Unavailable');
+  return formatSnowRange(min, max, withUnit);
+}
+
+export function roundedSnowfallBlock(block, days) {
+  const included = days.slice(block.firstDay - 1, block.lastDay).filter(day => day.blendedIn !== null);
+  if (!included.length) return { total: null, modelRange: null };
+  const total = included.reduce((sum, day) => sum + roundedDailySnowfall(day.blendedIn), 0);
+  // Daily and block summaries preserve model order. Round each complete model
+  // over the same dates used by the displayed blend.
+  const modelTotals = [];
+  for (const [index, model] of block.models.entries()) {
+    if (model.complete) modelTotals.push(included.reduce((sum, day) => sum + roundedDailySnowfall(day.models[index].total), 0));
+  }
+  const modelRange = modelTotals.length > 1 ? formatSnowRange(Math.min(...modelTotals), Math.max(...modelTotals)) : null;
+  return { total, modelRange };
+}
+
+export function snowfallCoverageLabel({ blendedIn, contributingCount, coveredDays, firstDay, lastDay }) {
+  if (blendedIn === null) return t(contributingCount ? 'Incomplete snowfall coverage' : 'Forecast unavailable');
+  if (coveredDays === undefined) return '';
+  const totalDays = lastDay - firstDay + 1;
+  return coveredDays < totalDays ? t('{0} of {1} days available', coveredDays, totalDays) : '';
 }
 
 function collectionState(source, now) {
@@ -406,18 +470,20 @@ export function tomorrowForecast(data, now, choice = 'auto', blend = createSnowf
 }
 
 export function resortSnowfallForecast(data, now) {
-  const openHour = 8, closeHour = 16;
-  const hour = localParts(now).hour;
-  const daytime = hour >= openHour && hour < closeHour;
-  const window = nightWindow(now, hour < openHour ? -1 : 0, { startHour: closeHour, endHour: openHour });
-  const blend = createSnowfallBlend(data, now);
-  const opening = tomorrowForecast(data, now, 'auto', blend, window);
-  if (!daytime) return { daytime, opening, remaining: opening };
+  const day = snowfallDayWindow(now);
+  const daytime = now >= day.daytimeStart && now < day.end;
+  const openingDay = now < day.daytimeStart ? day : snowfallDayWindow(now, 1);
+  const source = data.sources?.find(s => s.id === 'forecast');
+  const models = collectionState(source, now) === 'unavailable' ? [] : data.models || [];
+  const blend = createSnowfallBlend(data, now, models);
+  const daily = { ...day, ...summarizeSnowfall(models, blend, day.start, day.end) };
+  const opening = tomorrowForecast(data, now, 'auto', blend, { start: openingDay.start, end: openingDay.daytimeStart });
+  if (!daytime) return { daily, daytime, opening, remaining: opening };
 
-  const end = window.start, { forecastState } = opening;
-  const snow = forecastRange(data.models || [], now, end, 'snowIn', PARTIAL_HOUR);
+  const end = day.end, { forecastState } = opening;
+  const snow = forecastRange(models, now, end, 'snowIn', PARTIAL_HOUR);
   const blendedIn = forecastState === 'unavailable' ? null : blend(now, end, PARTIAL_HOUR);
-  return { daytime, opening, remaining: { start: now, end, forecastState, snow, estimate: { blendedIn } } };
+  return { daily, daytime, opening, remaining: { start: now, end, forecastState, snow, estimate: { blendedIn } } };
 }
 
 // Each column is an independent Pacific overnight forecast, never a cumulative

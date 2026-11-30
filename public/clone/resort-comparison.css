@@ -292,6 +292,7 @@ body[data-compare-mode="15d"] .club-lettering { font-size: 25px; }
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px;
   padding-block: 7px; color: var(--club-secondary);
 }
+.timeline-window { flex-basis: 100%; }
 .timeline-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; list-style: none; padding: 0; }
 .timeline-legend li::before {
   content: ''; display: inline-block; width: 12px; height: 8px; margin-inline-end: 4px;

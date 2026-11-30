@@ -1,5 +1,5 @@
 import { MORNING_RESORTS, RESORTS } from './config.mjs';
-import { fifteenDayForecast, horizonForecast, precipitationAtCaution, warmLiquidForecastCount } from './forecast.mjs';
+import { fifteenDayForecast, horizonForecast, MIN_DAILY_SNOWFALL_IN, precipitationAtCaution, roundedDailySnowfall, warmLiquidForecastCount } from './forecast.mjs';
 import { ageSnapshot } from './display.mjs';
 import { createDashboardClient } from './dashboard-client.mjs';
 
@@ -43,8 +43,8 @@ function dailyCategory(day, models, snowLevels, wetElevation, current) {
   const { blendedIn, start, end } = day;
   if (blendedIn > HEAVY_DAILY_INCHES) return 'heavy';
   if (!current || blendedIn === null) return 'neutral';
-  if (blendedIn === 0) {
-    if (day.max !== 0 || day.count < 3 || day.models.some(model => model.partialTotal > 0)) return 'neutral';
+  if (blendedIn < MIN_DAILY_SNOWFALL_IN) {
+    if (blendedIn !== 0 || day.max !== 0 || day.count < 3 || day.models.some(model => model.partialTotal > 0)) return 'neutral';
     const rainy = warmLiquidForecastCount(models, day.models, start, end);
     return rainy >= 3 && rainy > day.count / 2 ? 'rain' : 'neutral';
   }
@@ -55,7 +55,8 @@ function dailyCategory(day, models, snowLevels, wetElevation, current) {
 function subtotalCategory(days) {
   const totals = new Map();
   for (const day of days) {
-    if (day.blendedIn > 0) totals.set(day.category, (totals.get(day.category) || 0) + day.blendedIn);
+    const inches = roundedDailySnowfall(day.blendedIn, 'in');
+    if (inches > 0) totals.set(day.category, (totals.get(day.category) || 0) + inches);
   }
   const highest = Math.max(0, ...totals.values());
   const leaders = [...totals].filter(([, amount]) => highest - amount < 1e-9);
@@ -86,7 +87,7 @@ export function buildResortTimeline(entries, now, { stage = 1 } = {}) {
     const days = forecast.days.map(day => ({
       ...day, weekend: isPacificWeekend(day.calendarStart),
       category: dailyCategory(day, models, snowLevels, resort.snowLevelBands.wet, current),
-      fraction: Math.min(Math.ceil(day.blendedIn ?? 0) / FULL_BAR_INCHES, 1),
+      fraction: Math.min((roundedDailySnowfall(day.blendedIn, 'in') ?? 0) / FULL_BAR_INCHES, 1),
     }));
     const blocks = forecast.blocks.map((block, index) => ({
       ...block, category: block.blendedIn === null ? 'neutral' : subtotalCategory(days.slice(5 * index, 5 * (index + 1))),

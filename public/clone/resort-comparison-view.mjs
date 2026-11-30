@@ -1,6 +1,6 @@
 import { depthNumber, depthThreshold, depthUnitName, displayLanguage, displayUnits, modelCountLabel, t, weatherUnit } from '/lib/i18n.mjs';
 import { formatDate, formatTime, localParts } from '/lib/time.mjs';
-import { snowAmount, snowRange } from '/lib/forecast.mjs';
+import { dailySnowRange, roundedDailySnowfall, roundedSnowfallBlock, snowRange, snowfallCoverageLabel } from '/lib/forecast.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
 const icon = (name, className = '') => `<img class="${className}" src="/clone/icons/phosphor/${name}.svg" width="20" height="20" alt="">`;
@@ -118,11 +118,11 @@ function conditionLabel(category, heavy) {
   }[category];
 }
 
-function dayDescription(row, day, index, heavy) {
-  const amount = day.blendedIn === null ? t('Forecast unavailable') : timelineUnit(snowAmount(day.blendedIn));
-  return [row.resort.name, formatDate(day.calendarStart), index === 0 && day.partial && t('Remaining today'),
+function dayDescription(row, day, heavy) {
+  const amount = snowfallCoverageLabel(day) || timelineUnit(roundedDailySnowfall(day.blendedIn));
+  return [row.resort.name, formatDate(day.calendarStart),
     amount, conditionLabel(day.category, heavy), modelCountLabel(day.contributingCount),
-    day.count > 1 && t('Model range: {0}', snowRange(day)),
+    day.count > 1 && t('Model range: {0}', dailySnowRange(day)),
     row.source?.status === 'stale' && t('Stale forecast')].filter(Boolean).join(' · ');
 }
 
@@ -132,10 +132,9 @@ export function renderTimelineDetail(board, selectedDay) {
   const day = row?.days[index];
   if (!day) return '';
   const collected = row.source?.fetchedAt;
-  const window = day.ending ? t('Final hour in progress') : index === 0 && day.partial
-    ? t('{0}–{1} · {2} PT', formatTime(day.start), formatTime(day.end), t('Remaining today')) : '';
-  return `<p>${escape(dayDescription(row, day, index, board.heavy))}</p>
-    ${window ? `<p>${escape(window)}</p>` : ''}
+  const window = t('{0} → {1}', rangeTime(day.start), rangeTime(day.end));
+  return `<p>${escape(dayDescription(row, day, board.heavy))}</p>
+    <p>${escape(window)}</p>
     ${Number.isFinite(collected) ? `<p>${escape(t('Retrieved {0} {1} PT', formatDate(collected), formatTime(collected)))}</p>` : ''}`;
 }
 
@@ -172,22 +171,24 @@ function timelineResort(row, board, selectedDay) {
   const point = t('{0} · {1} ft', t(resort.pointLabel), resort.elevationFt.toLocaleString('en-US'));
   const shortName = resort.id === 'crystalmountain' && displayLanguage === 'en' ? 'Crystal Mtn' : resort.name;
   const blocks = row.blocks.map((block, blockIndex) => {
-    const amount = snowAmount(block.blendedIn ?? 0);
-    const subtotal = [rangeLabel(block), block.blendedIn === null ? t('Forecast unavailable') : timelineUnit(amount),
+    const { total, modelRange } = roundedSnowfallBlock(block, row.days);
+    const available = total !== null;
+    const coverage = snowfallCoverageLabel(block);
+    const subtotal = [rangeLabel(block), available && timelineUnit(total), coverage,
       conditionLabel(block.category, board.heavy), modelCountLabel(block.contributingCount),
-      block.count > 1 && t('Model range: {0}', snowRange(block))].filter(Boolean).join(' · ');
+      modelRange && t('Model range: {0}', modelRange)].filter(Boolean).join(' · ');
     const days = row.days.slice(blockIndex * 5, (blockIndex + 1) * 5).map((day, offset) => {
       const index = blockIndex * 5 + offset;
       const selected = selectedDay?.resortId === resort.id && selectedDay.index === index;
-      const description = dayDescription(row, day, index, board.heavy);
+      const description = dayDescription(row, day, board.heavy);
       return `<button type="button" class="timeline-day" id="${dayKey(row, index)}" data-timeline-day="${index}" data-timeline-resort="${resort.id}" data-category="${day.category}" data-available="${day.blendedIn !== null}" aria-controls="timeline-day-detail" aria-expanded="${selected}" aria-label="${escape(description)}" title="${escape(description)}">
         <span aria-hidden="true" class="timeline-bar-track" style="--timeline-bar-height:${day.fraction * 100}%">
-          <span class="timeline-bar"></span><span class="timeline-day-value">${snowAmount(day.blendedIn ?? 0)}</span>
+          <span class="timeline-bar"></span><span class="timeline-day-value">${roundedDailySnowfall(day.blendedIn) ?? '—'}</span>
         </span>
       </button>`;
     }).join('');
     return `<div class="timeline-range" data-timeline-range="${blockIndex + 1}">
-      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${escape(shortDepth(amount))}</span></p>
+      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${available ? escape(shortDepth(total)) + (coverage ? '*' : '') : '—'}</span></p>
       <div class="timeline-slots">${days}</div>
     </div>`;
   }).join('');
@@ -209,11 +210,10 @@ function timelineDate(days, index) {
   const weekday = formatDate(date, { month: undefined, day: undefined });
   const monthLabel = index === 0 || localParts(days[index - 1].calendarStart).month !== month;
   const number = formatDate(date, { weekday: undefined, month: monthLabel ? 'numeric' : undefined });
-  const partial = index === 0 && day.partial;
   return `<span class="timeline-date" data-timeline-date="${date}"${day.weekend ? ' data-weekend' : ''} title="${escape(formatDate(date))}">
-    <span class="compare-sr-only">${escape(formatDate(date) + (partial ? ' · ' + t('Remaining today') : ''))}</span>
+    <span class="compare-sr-only">${escape(formatDate(date))}</span>
     <span aria-hidden="true">${escape(displayLanguage === 'en' ? weekday.slice(0, 2) : weekday)}</span>
-    <span aria-hidden="true">${escape(number)}${partial ? '*' : ''}</span>
+    <span aria-hidden="true">${escape(number)}</span>
   </span>`;
 }
 
@@ -250,13 +250,14 @@ function renderTimeline(board, selectedDay) {
         <li data-category="good">${t('Good')}</li>
         <li data-category="heavy">&gt;${escape(shortDepth(depthNumber(board.heavy)))}</li>
       </ul>
-      <p>${board.days[0].partial ? '* ' + t('Remaining today') + ' · ' : ''}${t('Full bar at {0}', depthThreshold(board.maximum))} · ${t('PT')}</p>
+      <p>${t('Full bar at {0}', depthThreshold(board.maximum))}</p>
+      <p class="timeline-window">${t('Each date includes the previous night, from 4 pm the previous day to 4 pm that day, Pacific time.')} ${t('A dash marks incomplete snowfall coverage.')}</p>
     </div>
   </section>
   <div class="compare-foot timeline-foot">
     <details id="compare-timeline-sources" class="compare-sources"><summary id="compare-timeline-sources-button"><span>${t('Sources & updates')}</span>${icon('caret-right-bold', 'compare-chevron')}</summary>
       <p>${t('The 24h estimate is the latest NWAC snow depth minus the lowest depth in that window.')}</p>
-      <p>${t('Missing forecast values display as zero. Select a day to check availability, models, and collection time.')}</p>
+      <p>${t('Select a day to see its snowfall window, models, and collection time.')}</p>
       <ul>${board.rows.map(({ resort, source }) => `<li><strong>${escape(resort.name)}</strong><span>${Number.isFinite(source?.fetchedAt) ? escape(t('{0} {1} {2} PT', source.status === 'stale' ? t('Saved') : t('Collected'), formatDate(source.fetchedAt), formatTime(source.fetchedAt))) : t('No saved forecast')}</span></li>`).join('')}</ul>
       <button id="compare-refresh" data-compare-refresh aria-disabled="${board.rows.some(r => r.loading)}">${board.rows.some(r => r.loading) ? t('Checking…') : t('Check saved forecasts')}</button>
     </details>

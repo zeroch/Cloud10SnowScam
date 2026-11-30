@@ -1,6 +1,6 @@
 import { t, convertWeather, weatherUnit } from '/lib/i18n.mjs';
 import { METRICS, snowRange } from '/lib/forecast.mjs';
-import { localParts, formatDate, formatTime } from '/lib/time.mjs';
+import { localParts, formatDate, formatTime, SNOW_OPEN_HOUR, SNOW_CLOSE_HOUR } from '/lib/time.mjs';
 import { finite } from '/lib/conditions.mjs';
 import { escape, amount, linePattern } from './live-view.mjs';
 
@@ -31,7 +31,7 @@ export function drawComparison(container, chart, metric, index, inspect) {
   let markup = '';
   for (let i = 0; i < chart.times.length - 1; i++) {
     const h = localParts(chart.times[i]).hour;
-    if (h >= 18 || h < 6) markup += `<rect x="${x(i)}" y="${top}" width="${plotW / (chart.times.length - 1) + 0.1}" height="${plotH}" fill="#f3f5f7"/>`;
+    if (h >= SNOW_CLOSE_HOUR || h < SNOW_OPEN_HOUR) markup += `<rect x="${x(i)}" y="${top}" width="${plotW / (chart.times.length - 1) + 0.1}" height="${plotH}" fill="#f3f5f7"/>`;
   }
   for (let i = 0; i <= ticks; i++) {
     const value = min + step * i;
