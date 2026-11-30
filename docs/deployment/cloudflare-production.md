@@ -8,11 +8,13 @@ After a PR merges, successful push CI on `main` triggers **Stage Cloudflare prev
 
 Open the **Stage and verify** job summary for the Git SHA, Worker version ID, exact preview link and Chinese Crystal Mountain page. The job checks the build archive, manifest routes, release SHA, D1 health and four resort dashboards. Uploads run one at a time so a delayed older build gets its own preview and preserves the newer bookmark.
 
+Staging prepares compatible Open-Meteo forecasts for all four resorts for the latest main build and eligible builds you re-stage manually. It reuses forecasts with the requested fields and enough time left in the six-hour freshness window. Prepared forecasts have their own keys in the shared D1 database, so the active version can keep collecting on schedule. Staging waits for the scheduled Open-Meteo requests and shares the collector’s provider cooldowns. A successful run confirms all four dashboards can read their forecasts and checks the wet-bulb inputs used by the hourly snow level.
+
 To stage a retained build again, select **Actions → Stage Cloudflare preview → Run workflow** on `main`. Enter its merged PR number (for example `#42`), release tag, or full main commit SHA.
 
 ## Switch production traffic manually
 
-1. Open the exact Version URL from the successful staging job for the build you want. Copy its Worker version ID. The staging bookmark may already point to a newer merge.
+1. Open the exact Version URL from the successful staging job for the build you want. Copy its Worker version ID. For field changes, promote before the forecast freshness deadline in the job summary. Re-run **Stage Cloudflare preview** for that build if the deadline has passed. The staging bookmark may already point to a newer merge.
 2. In **Cloudflare → Workers & Pages → cloud10-forecast → Deployments**, record the version and percentage under **Active deployment**. Find the staged version by its ID and Git commit message. Open its **More options → Split versions** control to choose the share of production requests it should receive.
 3. Review the version IDs and percentages, then confirm the deployment in Cloudflare. Set the staged version to **100%** for a full switch, or apply a smaller share to try it with live traffic. Each increase requires another manual deployment.
 4. Check **Active deployment** for the applied percentages. At 100%, the public health endpoint should return the selected Git SHA in `release` and four current forecasts. [Public health](https://forecast.cloud10snow.com/api/health) · [Cloudflare traffic splits](https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/)

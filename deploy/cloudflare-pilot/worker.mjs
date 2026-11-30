@@ -1,8 +1,9 @@
 import { MODELS, RESORTS, getResort, resortCacheKey } from '../../src/config.mjs';
 import { buildAdvice } from '../../src/advice.mjs';
-import { COLLECTION_INTERVAL, nightWindow } from '../../src/time.mjs';
+import { COLLECTION_INTERVAL, HOUR, nightWindow } from '../../src/time.mjs';
+import { VISIBLE_HOURS } from '../../src/hourly-forecast.mjs';
 import {
-  createDashboardLoader, forecastRequestUrl, parseForecast, parseSnowLevel,
+  createDashboardLoader, forecastRequestUrl, parseForecast, parseSnowLevel, FORECAST_FIELD_SET,
   validateForecastCoverage, validateSnowLevelCoverage,
 } from '../../src/provider-core.mjs';
 
@@ -10,6 +11,8 @@ const HALF_HOUR = 1_800_000;
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const WINDOW = 48 * HALF_HOUR;
+const requestsWetBulb = FORECAST_FIELD_SET.split(',').includes('wet_bulb_temperature_2m');
+const visibleForecastStart = now => Math.ceil(now / HOUR) * HOUR;
 const GRID = {
   stevenspass: 'SEW/164,66', crystalmountain: 'SEW/145,31',
   summitcentral: 'PDT/63,196', mtbaker: 'SEW/157,123',
@@ -30,6 +33,19 @@ const roads = {
   },
 };
 
+function matchingWetBulbTimes(models) {
+  const ifs = models.find(model => model.id === 'ecmwf_ifs025')?.points ?? [];
+  const hrrr = models.find(model => model.id === 'gfs_hrrr')?.points ?? [];
+  const ifsTimes = new Set(ifs.filter(point => Number.isFinite(point.wetBulbF)).map(point => point.time));
+  return hrrr.filter(point => Number.isFinite(point.wetBulbF) && ifsTimes.has(point.time)).map(point => point.time);
+}
+
+export function hasVisibleForecastInputs(snapshot, now) {
+  if (!requestsWetBulb) return true;
+  const start = visibleForecastStart(now);
+  return snapshot.wetBulbTimes.some(time => time >= start && time < start + VISIBLE_HOURS * HOUR);
+}
+
 function forecastSnapshot(body, now) {
   const forecast = validateForecastCoverage(parseForecast(body), now);
   const adviceDays = {};
@@ -41,7 +57,9 @@ function forecastSnapshot(body, now) {
       rows.push([p.time, p.snowIn, p.temperatureF, p.gustMph]);
     }
   }
-  return { ...forecast, adviceDays, adviceModelIds: forecast.models.map(model => model.id) };
+  return { ...forecast, forecastFieldSet: FORECAST_FIELD_SET,
+    wetBulbTimes: requestsWetBulb ? matchingWetBulbTimes(forecast.models) : [],
+    adviceDays, adviceModelIds: forecast.models.map(model => model.id) };
 }
 
 export function jobFor(phase, { collectSnowLevels = true } = {}) {
@@ -92,13 +110,14 @@ export async function sample(db, job, slot, fetchFn, clock, production = false) 
   const now = clock();
   const attempts = production ? 'production_attempts' : 'pilot_attempts';
   const carriedCooldown = production ? ' OR EXISTS (SELECT 1 FROM pilot_attempts WHERE provider=? AND retry_until>?)' : '';
+  const claimIfAvailable = job.deferWhenBusy ? " WHERE state='attempting'" : '';
   // Claim the individual source and check for a shared cooldown atomically.
   // Events delivered concurrently cannot spend the same provider request twice.
   const claim = await db.prepare(`INSERT OR IGNORE INTO ${attempts} (slot,provider,source_key,request_ms,outcome)
     SELECT ?,?,?,CASE WHEN state='attempting' THEN ? END,state FROM (SELECT CASE
       WHEN EXISTS (SELECT 1 FROM ${attempts} WHERE provider=? AND retry_until>?)${carriedCooldown} THEN 'cooldown'
       WHEN EXISTS (SELECT 1 FROM ${attempts} WHERE provider=? AND outcome='attempting' AND request_ms>?) THEN 'inflight'
-      ELSE 'attempting' END AS state) RETURNING outcome`)
+      ELSE 'attempting' END AS state)${claimIfAvailable} RETURNING outcome`)
     .bind(slot, job.provider, job.key, now, job.provider, now, ...(production ? [job.provider, now] : []), job.provider, now - 20_000).first();
   if (claim?.outcome !== 'attempting') return;
   const result = (outcome, detail = null) => db.prepare(`UPDATE ${attempts} SET outcome=?,detail=? WHERE slot=? AND source_key=?`)
@@ -178,24 +197,46 @@ async function pilotReport(db) {
     cyclesPlanned: 48, cyclesStarted: cycles.started, cyclesCompleted: cycles.completed, openMeteo: weather, feeds: feeds.results };
 }
 
+export const preparedForecastKey = resort => resortCacheKey(resort, 'forecast') + '-fields-' + FORECAST_FIELD_SET;
+
+export function selectForecastSnapshot(db, resort, now, { production = false, columns, readyOnly = false, minimumRemainingMs = 0 }) {
+  const key = resortCacheKey(resort, 'forecast');
+  if (!production) return db.prepare(`SELECT ${columns} FROM pilot_latest WHERE source_key=?`).bind(key).first();
+  const start = visibleForecastStart(now);
+  const compatible = "fetched_ms<=? AND fetched_ms>? AND json_extract(payload,'$.forecastFieldSet')=?" +
+    (requestsWetBulb ? " AND EXISTS (SELECT 1 FROM json_each(payload,'$.wetBulbTimes') WHERE value>=? AND value<?)" : '');
+  const values = [now, now - COLLECTION_INTERVAL + minimumRemainingMs, FORECAST_FIELD_SET,
+    ...(requestsWetBulb ? [start, start + VISIBLE_HOURS * HOUR] : [])];
+  const query = `SELECT ${columns} FROM pilot_latest WHERE source_key IN (?,?)`;
+  const keys = [key, preparedForecastKey(resort)];
+  if (readyOnly) {
+    return db.prepare(`${query} AND ${compatible} ORDER BY fetched_ms DESC LIMIT 1`).bind(...keys, ...values).first();
+  }
+  // An older active Worker continues writing the canonical key while the new build is staged.
+  return db.prepare(`${query} ORDER BY CASE WHEN ${compatible} THEN 0
+    WHEN source_key=? THEN 1 ELSE 2 END, fetched_ms DESC LIMIT 1`).bind(...keys, ...values, key).first();
+}
+
 export async function dashboard(db, resort, now, { production = false, context, advice = buildAdvice } = {}) {
   const forecastKey = resortCacheKey(resort, 'forecast');
   // Evening through 6 AM at each Washington resort falls on one UTC date.
   const nightDay = Math.floor(nightWindow(now).end / DAY);
   const last = table => `(SELECT outcome FROM ${table} WHERE source_key=pilot_latest.source_key ORDER BY slot DESC LIMIT 1)`;
   const outcome = (production ? `coalesce(${last('production_attempts')},${last('pilot_attempts')})` : last('pilot_attempts')) + ' AS outcome';
-  let modelsJson = '[]';
+  let modelsJson = '[]', forecastFieldSet = null;
   const cache = { async get(key, _loader, ttl) {
     const saved = key === forecastKey
-      ? await db.prepare(`SELECT slot,fetched_ms,${outcome},payload->'$.models' AS models,payload->'$.grid' AS grid,
-          payload->'$.adviceModelIds' AS ids,json_extract(payload,?) AS night FROM pilot_latest WHERE source_key=?`)
-        .bind('$.adviceDays."' + nightDay + '"', key).first()
+      ? await selectForecastSnapshot(db, resort, now, { production, columns: `slot,fetched_ms,${outcome},
+          payload->'$.models' AS models,payload->'$.grid' AS grid,
+          payload->'$.adviceModelIds' AS ids,json_extract(payload,'$.adviceDays."${nightDay}"') AS night,
+          json_extract(payload,'$.forecastFieldSet') AS forecastFieldSet` })
       : await db.prepare(`SELECT slot,fetched_ms,${outcome},payload FROM pilot_latest WHERE source_key=?`).bind(key).first();
     if (!saved) return { data: null, status: 'unavailable', fetchedAt: null, error: 'Waiting for a validated forecast source' };
     const status = saved.outcome === 'ok' && now - saved.fetched_ms < ttl ? 'cached' : 'stale';
     const state = { status, fetchedAt: saved.fetched_ms, snapshotId: saved.slot, error: null };
     if (key !== forecastKey) return { ...state, data: JSON.parse(saved.payload) };
     modelsJson = saved.models;
+    forecastFieldSet = saved.forecastFieldSet;
     const night = JSON.parse(saved.night || '{}');
     const inputs = saved.ids ? JSON.parse(saved.ids).map(id => ({
       id, label: MODELS.find(model => model.id === id).label,
@@ -207,6 +248,7 @@ export async function dashboard(db, resort, now, { production = false, context, 
     resort, nwacEnabled: false, collectionIntervalMs: production ? COLLECTION_INTERVAL : undefined,
   })({ now });
   const { models, ...metadata } = data;
+  if (production) metadata.forecastFieldSet = forecastFieldSet;
   if (context) {
     metadata.morning = context.morning;
     metadata.sources = [...data.sources, ...context.sources];

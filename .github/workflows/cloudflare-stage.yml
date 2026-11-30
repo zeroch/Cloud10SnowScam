@@ -82,15 +82,6 @@ jobs:
           DIGEST: ${{ needs.select.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
         run: bash deploy/cloudflare-production/fetch-bundle.sh
-      - name: Configure the selected Worker
-        env:
-          D1_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
-        run: |
-          test -n "$D1_ID"
-          jq --arg db "$D1_ID" --arg sha "$RELEASE_SHA" --slurpfile runtime dist/cloudflare-production/runtime.json \
-            '.d1_databases[0].database_id = $db | .vars.RELEASE = $sha |
-             .compatibility_date = $runtime[0].compatibility_date | .compatibility_flags = $runtime[0].compatibility_flags' \
-            deploy/cloudflare-production/wrangler.example.jsonc > deploy/cloudflare-production/wrangler.jsonc
       - name: Find the latest successful main build
         id: latest
         env:
@@ -99,6 +90,30 @@ jobs:
           sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cloud10-ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "No successful main build found." >&2; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Configure the selected Worker
+        env:
+          D1_ID: ${{ vars.CLOUDFLARE_D1_DATABASE_ID }}
+          PREPARE_FORECASTS: ${{ github.event_name == 'workflow_dispatch' || steps.latest.outputs.sha == env.RELEASE_SHA }}
+        run: |
+          test -n "$D1_ID"
+          runtime=dist/cloudflare-production/runtime.json
+          refresh_hash=
+          refresh_expires=
+          if [[ "$PREPARE_FORECASTS" == true ]] && jq -e '.forecast_refresh == true' "$runtime" >/dev/null; then
+            umask 077
+            token=$(openssl rand -hex 32)
+            echo "::add-mask::$token"
+            printf 'Authorization: Bearer %s\n' "$token" > "$RUNNER_TEMP/forecast-refresh.headers"
+            echo "FORECAST_REFRESH_HEADERS=$RUNNER_TEMP/forecast-refresh.headers" >> "$GITHUB_ENV"
+            refresh_hash=$(printf '%s' "$token" | sha256sum | cut -d ' ' -f 1)
+            refresh_expires=$(node -p 'Date.now() + 20 * 60_000')
+          fi
+          jq --arg db "$D1_ID" --arg sha "$RELEASE_SHA" \
+            --arg hash "$refresh_hash" --arg expires "$refresh_expires" --slurpfile runtime "$runtime" \
+            '.d1_databases[0].database_id = $db | .vars.RELEASE = $sha |
+             .vars.FORECAST_REFRESH_HASH = $hash | .vars.FORECAST_REFRESH_EXPIRES_MS = $expires |
+             .compatibility_date = $runtime[0].compatibility_date | .compatibility_flags = $runtime[0].compatibility_flags' \
+            deploy/cloudflare-production/wrangler.example.jsonc > deploy/cloudflare-production/wrangler.jsonc
       - name: Upload a version with no production traffic
         id: upload
         env:
@@ -113,13 +128,18 @@ jobs:
           deploy/cloudflare-production/node_modules/.bin/wrangler versions upload --no-bundle --keep-vars \
             --config deploy/cloudflare-production/wrangler.jsonc --message "Git $RELEASE_SHA" "${alias_args[@]}"
           python3 deploy/cloudflare-production/uploaded-version.py "$WRANGLER_OUTPUT_FILE_PATH"
-      - name: Verify the version URL, assets and four live dashboards
+      - name: Prepare forecasts and verify the version URL
         env:
           VERSION_URL: ${{ steps.upload.outputs.url }}
         run: |
+          if [[ -n "${FORECAST_REFRESH_HEADERS:-}" ]]; then
+            trap 'rm -f "$FORECAST_REFRESH_HEADERS"' EXIT
+          fi
           echo "::notice::Staging preview: $VERSION_URL/location/crystalmountain/snow-summary?lang=zh-CN"
           echo "[Preview Crystal Mountain in Chinese]($VERSION_URL/location/crystalmountain/snow-summary?lang=zh-CN)" >> "$GITHUB_STEP_SUMMARY"
           python3 deploy/cloudflare-production/verify-live.py "$VERSION_URL" dist/cloudflare-production/manifest.json "$RUNNER_TEMP/verification.json" "$RELEASE_SHA"
+          jq -r 'select(.forecastReadyUntil) | "Compatible forecasts are fresh through " +
+            (.forecastReadyUntil / 1000 | floor | strftime("%Y-%m-%d %H:%M UTC")) + "."' "$RUNNER_TEMP/verification.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify the staging bookmark serves this build
         if: steps.upload.outputs.staging_url != ''
         working-directory: deploy/cloudflare-production

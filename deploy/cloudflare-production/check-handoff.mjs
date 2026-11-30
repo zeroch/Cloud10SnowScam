@@ -149,5 +149,112 @@ await run(Math.floor(overdue / hour) * hour, unavailable);
 assert.equal((await get('/api/health', overdue)).status, 503, 'missed refreshes eventually fail health');
 const { triggers } = JSON.parse(readFileSync(new URL('./wrangler.example.jsonc', import.meta.url), 'utf8'));
 assert.deepEqual(triggers.crons, ['0 * * * *', '22-30 */6 * * *', '31-34 * * * *']);
+const refreshAt = overdue + 7 * hour;
+const weather = JSON.parse(readFileSync(new URL('../../tests/fixtures/forecast.json', import.meta.url), 'utf8'));
+const firstHour = Math.floor(refreshAt / hour) * hour - 48 * hour;
+for (const [field, values] of Object.entries(weather.hourly)) {
+  weather.hourly[field] = Array.from({length: 432}, (_, i) =>
+    field === 'time' ? (firstHour + i * hour) / 1000 : values[i % values.length]);
+  if (field.endsWith('_gfs_global')) {
+    const hrrr = field.replace('_gfs_global', '_gfs_hrrr');
+    weather.hourly[hrrr] = weather.hourly[field].map((value, i) => i < 96 ? value : null);
+    weather.hourly_units[hrrr] = weather.hourly_units[field];
+  }
+}
+for (const id of ['ecmwf_ifs025', 'gfs_hrrr']) {
+  const field = 'wet_bulb_temperature_2m_' + id;
+  weather.hourly_units[field] = '°F';
+  weather.hourly[field] = weather.hourly.time.map((_, i) => id === 'gfs_hrrr' && i >= 96 ? null : 30);
+}
+
+const token = 'a'.repeat(64);
+const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const stagingEnv = {...env, FORECAST_REFRESH_HASH: hash, FORECAST_REFRESH_EXPIRES_MS: String(refreshAt + 7 * hour)};
+const stageOrigin = 'https://1234abcd-cloud10-forecast.test-account.workers.dev';
+let fieldSet, refreshRequests = 0;
+const stagedWeather = url => {
+  fieldSet = new URL(url).searchParams.get('hourly').split(',').sort().join(',');
+  refreshRequests++;
+  return Response.json(weather);
+};
+const prepareForecast = (resort, {origin = stageOrigin, bearer = token, clock = refreshAt, upstream = stagedWeather} = {}) => {
+  const request = new Request(origin + '/_stage/forecast-refresh/' + resort.id, {
+    method: 'POST', headers: {Authorization: 'Bearer ' + bearer},
+  });
+  return handleProduction(request, stagingEnv, clock, { upstream, clock: () => clock });
+};
+
+await run(Math.floor(refreshAt / hour) * hour, unavailable);
+assert.equal((await prepareForecast(RESORTS[0], {origin: 'https://forecast.cloud10snow.com'})).status, 404);
+assert.equal((await prepareForecast(RESORTS[0], {origin: 'https://staging-cloud10-forecast.test-account.workers.dev'})).status, 404);
+assert.equal((await prepareForecast(RESORTS[0], {bearer: 'b'.repeat(64)})).status, 404);
+assert.equal((await prepareForecast(RESORTS[0], {clock: refreshAt + 7 * hour})).status, 404);
+assert.equal(refreshRequests, 0);
+
+const noWetBulb = structuredClone(weather);
+delete noWetBulb.hourly.wet_bulb_temperature_2m_gfs_hrrr;
+const previousCycle = Math.floor(refreshAt / (6 * hour)) * 6 * hour + 22 * minute;
+const deferred = await prepareForecast(RESORTS[2], {clock: previousCycle});
+assert.equal(deferred.status, 503);
+assert.equal(deferred.headers.get('Retry-After'), '240');
+assert.equal(refreshRequests, 0, 'the scheduled forecast window is reserved');
+await run(previousCycle, () => Response.json(noWetBulb));
+let rateLimitedRequests = 0;
+const stageLimited = () => {
+  rateLimitedRequests++;
+  return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+};
+const limitedAt = refreshAt - 90 * minute;
+assert.equal((await prepareForecast(RESORTS[0], {clock: limitedAt, upstream: stageLimited})).status, 503);
+assert.equal((await prepareForecast(RESORTS[1], {clock: limitedAt + minute, upstream: stageLimited})).status, 503);
+assert.equal(rateLimitedRequests, 1, 'staging refreshes share the provider cooldown');
+assert.equal(sql.prepare("SELECT count(*) n FROM production_attempts WHERE source_key LIKE '%-fields-%' AND outcome='cooldown'").get().n, 0,
+  'a deferred refresh can retry in the same slot');
+
+const failedRefreshAt = refreshAt - hour;
+const incomplete = await prepareForecast(RESORTS[0], {clock: failedRefreshAt, upstream: () => Response.json(noWetBulb)});
+assert.equal(incomplete.status, 503, 'scheduled metadata alone cannot declare weather inputs ready');
+assert.match((await incomplete.json()).reason, /wet-bulb/);
+
+for (const resort of RESORTS) {
+  const response = await prepareForecast(resort);
+  assert.equal(response.status, 200, 'stage prepared ' + resort.id);
+  assert.deepEqual(await response.json(), { ready: true, refreshed: true, fieldSet, readyUntil: refreshAt + 6 * hour });
+  const dashboard = await (await get('/api/resorts/' + resort.id + '/dashboard', refreshAt)).json();
+  assert.equal(dashboard.forecastFieldSet, fieldSet);
+  assert.equal(dashboard.models.find(model => model.id === 'gfs_hrrr').points[48].wetBulbF, 30);
+  assert.equal((await prepareForecast(resort)).status, 200);
+}
+assert.equal(refreshRequests, RESORTS.length, 'a build with the same fields reuses fresh prepared snapshots');
+
+const canonicalKey = resortCacheKey(RESORTS[0], 'forecast');
+sql.prepare("UPDATE pilot_latest SET fetched_ms = ?, payload = '{\"models\":[],\"grid\":null}' WHERE source_key = ?")
+  .run(refreshAt + minute, canonicalKey);
+const stillReady = await (await get('/api/dashboard', refreshAt + 2 * minute)).json();
+assert.equal(stillReady.forecastFieldSet, fieldSet, 'an old Worker can keep its schedule during staging');
+assert.equal(stillReady.sources.find(source => source.id === 'forecast').fetchedAt, refreshAt);
+const preparedHealth = await (await get('/api/health', refreshAt + 2 * minute)).json();
+assert.equal(preparedHealth.currentForecasts, 4);
+assert.equal(preparedHealth.resorts.stevenspass.forecast, refreshAt);
+const stalePrepared = await (await get('/api/dashboard', refreshAt + 6 * hour)).json();
+assert.equal(stalePrepared.forecastFieldSet, null, 'an expired prepared forecast gives way to the canonical forecast');
+
+
+const regularRefresh = Math.ceil(refreshAt / (6 * hour)) * 6 * hour + 22 * minute;
+await run(regularRefresh, stagedWeather);
+const regularDashboard = await (await get('/api/dashboard', regularRefresh)).json();
+assert.equal(regularDashboard.forecastFieldSet, fieldSet, 'scheduled collection saves the active field set');
+assert.equal(regularDashboard.sources.find(source => source.id === 'forecast').fetchedAt, regularRefresh);
+const previousRequests = refreshRequests;
+const repeat = await prepareForecast(RESORTS[0], {clock: regularRefresh, upstream: stagedWeather});
+assert.equal((await repeat.json()).refreshed, false);
+assert.equal(refreshRequests, previousRequests, 'staging reuses a compatible canonical forecast');
+
+const nearExpiry = refreshAt + 6 * hour - 10 * minute;
+const renewed = await prepareForecast(RESORTS[3], {clock: nearExpiry});
+assert.equal(renewed.status, 200);
+assert.equal((await renewed.json()).readyUntil, nearExpiry + 6 * hour, 'staging renews a forecast about to expire');
+
 sql.close();
 console.log('Verified hourly NWAC and six-hour forecast and road collection, health, pilot handoff, and browser routes.');

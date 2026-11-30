@@ -2,6 +2,9 @@ import { MODELS, RESORT, STATION_PAGES, stationUrl, getResort, resortCacheKey } 
 import { HOUR } from './time.mjs';
 import { finite } from './conditions.mjs';
 
+const forecastHourlyFields = 'snowfall,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,wet_bulb_temperature_2m';
+export const FORECAST_FIELD_SET = forecastHourlyFields.split(',').sort().join(',');
+
 const bounded = (value, min, max) => finite(value) && value >= min && value <= max ? value : null;
 const fields = {
   air_temp: ['temperatureF', -80, 130], relative_humidity: ['humidityPct', 0, 100],
@@ -128,7 +131,7 @@ export async function fetchText(url, fetchFn = fetch, now = Date.now()) {
 export function forecastRequestUrl(resort = RESORT) {
   // After a Pacific evening crosses UTC midnight, yesterday's 4 pm can
   // be two UTC dates back. Keep that boundary available alongside 16 future days.
-  const params = new URLSearchParams({ latitude: resort.latitude, longitude: resort.longitude, elevation: resort.elevationM, hourly: 'snowfall,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,wet_bulb_temperature_2m', models: MODELS.map(m => m.id).join(','), past_days: '2', forecast_days: '16', timeformat: 'unixtime', timezone: 'UTC', temperature_unit: 'fahrenheit', precipitation_unit: 'inch', wind_speed_unit: 'mph' });
+  const params = new URLSearchParams({ latitude: resort.latitude, longitude: resort.longitude, elevation: resort.elevationM, hourly: forecastHourlyFields, models: MODELS.map(m => m.id).join(','), past_days: '2', forecast_days: '16', timeformat: 'unixtime', timezone: 'UTC', temperature_unit: 'fahrenheit', precipitation_unit: 'inch', wind_speed_unit: 'mph' });
   return `https://api.open-meteo.com/v1/forecast?${params}`;
 }
 export function validateForecastCoverage(data, now) {

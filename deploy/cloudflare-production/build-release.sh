@@ -19,7 +19,7 @@ mkdir -p dist
 rm -rf "$out"
 mv "$scratch/bundle" "$out"
 # Keep the versioned runtime compatibility settings with the tested bundle.
-node -e 'const fs = require("node:fs"); const c = JSON.parse(fs.readFileSync(process.argv[1])); console.log(JSON.stringify({compatibility_date:c.compatibility_date, compatibility_flags:c.compatibility_flags || []}));' "$config" > "$out/runtime.json"
+node -e 'const fs = require("node:fs"); const c = JSON.parse(fs.readFileSync(process.argv[1])); console.log(JSON.stringify({compatibility_date:c.compatibility_date, compatibility_flags:c.compatibility_flags || [], forecast_refresh:true}));' "$config" > "$out/runtime.json"
 
 "$bin/wrangler" versions upload --dry-run --no-bundle --config "$config" --outdir "$scratch/dry-run"
 for schema in deploy/cloudflare-pilot/schema.sql "$deploy/schema.sql"; do
