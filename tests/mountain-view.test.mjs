@@ -21,10 +21,11 @@ test('15-day view shows full and partial model coverage without creating snowfal
   const html = view.extendedOutlook(d, { now: NOW });
   assert.match(html, /15.day snowfall/i);
   assert.match(html, /Days 1–5<\/span>\s*<strong>2<small> in<\/small>/);
-  assert.match(html, /Days 6–10<\/span>\s*<strong>—<\/strong>\s*<small>Incomplete snowfall coverage/);
+  assert.match(html, /Days 6–10<\/span>\s*<strong>1<small> in<\/small><\/strong>\s*<small>1 of 5 days available/);
   assert.match(html, /Days 11–15<\/span>\s*<strong>—<\/strong>\s*<small>Forecast unavailable/);
   assert.match(html, /class="mountain-day-amount">1<\/span>/);
   assert.match(html, /4 pm the previous day to 4 pm/);
+  assert.match(html, /Five-day totals add the unrounded amounts and round up once/);
   assert.match(html, /class="mountain-day-models">1 model</);
   assert.match(html, /id="fifteen-day-timeline"[^>]*tabindex="0"/);
   assert.doesNotMatch(html, /NaN|undefined/);
@@ -77,7 +78,7 @@ test('morning conditions show the depth-derived estimate in one NWAC accumulatio
   assert.match(html, /Nearby station · Brooks/);
   assert.match(html, /NWAC · 4,800 ft/);
   assert.match(html, /Snow depth<\/span>\s*<strong>12<span> in<\/span><\/strong><small>Observed/);
-  assert.match(html, /NWAC snow-board accumulation<\/span>\s*<strong>1<span> in<\/span><\/strong><small>24h estimate/);
+  assert.match(html, /24H Snow<\/span>\s*<strong>1<span> in<\/span><\/strong><small>24h estimate/);
   assert.equal((html.match(/<strong>12<span> in<\/span><\/strong>/g) || []).length, 1);
   assert.doesNotMatch(html, /24h snow depth gain|since last clear/);
   assert.match(html, /report time unavailable/i); assert.match(html, /Chains advised/);
@@ -91,7 +92,7 @@ test('a legacy board value alone leaves the accumulation estimate unavailable', 
   const snapshot = data(RESORTS[0]);
   delete snapshot.morning.station.depthGain24h;
   const html = view.morningConditions(ageSnapshot(snapshot, NOW));
-  assert.match(html, /NWAC snow-board accumulation<\/span>\s*<strong>Unavailable<\/strong><small>No usable 24h snow-depth record/);
+  assert.match(html, /24H Snow<\/span>\s*<strong>Unavailable<\/strong><small>No usable 24h snow-depth record/);
   assert.equal((html.match(/<strong>12<span> in<\/span><\/strong>/g) || []).length, 1);
 });
 

@@ -82,6 +82,10 @@ export function createSnowfallBlend(data, now, models = data.models || []) {
 
 export function forecastRange(models, start, end, field = 'snowIn', options) {
   const rows = models.map(model => ({ id: model.id, label: model.label, ...intervalTotal(model.points, start, end, field, options) }));
+  return modelTotalRange(rows);
+}
+
+function modelTotalRange(rows) {
   const totals = rows.filter(m => m.complete).map(m => m.total);
   return { min: totals.length ? Math.min(...totals) : null, max: totals.length ? Math.max(...totals) : null,
     count: totals.length, contributingCount: rows.filter(row => row.covered > 0).length, models: rows };
@@ -98,6 +102,25 @@ function summarizeSnowfall(models, blend, start, end) {
   return { ...range, median: modelMedian(range), blendedIn: blend(start, end) };
 }
 
+function sumSnowfall(amounts) {
+  return Number(amounts.reduce((sum, amount) => sum + amount, 0).toPrecision(15));
+}
+
+function summarizeAvailableDays(days) {
+  // Every daily summary uses the same model order. Compare only models that
+  // cover all of the dates included in the subtotal.
+  const rows = days[0].models.map(({ id, label }, index) => {
+    const periods = days.map(day => day.models[index]);
+    const covered = periods.reduce((sum, period) => sum + period.covered, 0);
+    const expected = periods.reduce((sum, period) => sum + period.expected, 0);
+    const partialTotal = sumSnowfall(periods.map(period => period.partialTotal));
+    const complete = covered === expected;
+    return { id, label, total: complete ? partialTotal : null, partialTotal, complete, covered, expected };
+  });
+  const range = modelTotalRange(rows);
+  return { ...range, median: modelMedian(range), blendedIn: sumSnowfall(days.map(day => day.blendedIn)) };
+}
+
 export function fifteenDayForecast(data, now) {
   const models = data.models || [];
   const blend = createSnowfallBlend(data, now, models);
@@ -108,7 +131,13 @@ export function fifteenDayForecast(data, now) {
   // Sum the hourly values across the whole block before the display rounds.
   const blocks = [[0, 4], [5, 9], [10, 14]].map(([first, last]) => {
     const start = days[first].start, end = days[last].end;
-    return { firstDay: first + 1, lastDay: last + 1, start, end, ...summarizeSnowfall(models, blend, start, end) };
+    const blockDays = days.slice(first, last + 1);
+    const availableDays = blockDays.filter(day => day.blendedIn !== null);
+    const coveredDays = availableDays.length;
+    const summary = coveredDays > 0 && coveredDays < blockDays.length
+      ? summarizeAvailableDays(availableDays)
+      : summarizeSnowfall(models, blend, start, end);
+    return { firstDay: first + 1, lastDay: last + 1, start, end, coveredDays, ...summary };
   });
   return { days, blocks };
 }
@@ -187,9 +216,11 @@ export function snowRange(range, withUnit = true) {
   return withUnit ? t('{0} {1}', span, weatherUnit('in')) : span;
 }
 
-export function snowfallCoverageLabel({ blendedIn, contributingCount }) {
-  if (blendedIn !== null) return '';
-  return t(contributingCount ? 'Incomplete snowfall coverage' : 'Forecast unavailable');
+export function snowfallCoverageLabel({ blendedIn, contributingCount, coveredDays, firstDay, lastDay }) {
+  if (blendedIn === null) return t(contributingCount ? 'Incomplete snowfall coverage' : 'Forecast unavailable');
+  if (coveredDays === undefined) return '';
+  const totalDays = lastDay - firstDay + 1;
+  return coveredDays < totalDays ? t('{0} of {1} days available', coveredDays, totalDays) : '';
 }
 
 function collectionState(source, now) {

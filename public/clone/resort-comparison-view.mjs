@@ -171,8 +171,10 @@ function timelineResort(row, board, selectedDay) {
   const point = t('{0} · {1} ft', t(resort.pointLabel), resort.elevationFt.toLocaleString('en-US'));
   const shortName = resort.id === 'crystalmountain' && displayLanguage === 'en' ? 'Crystal Mtn' : resort.name;
   const blocks = row.blocks.map((block, blockIndex) => {
+    const available = block.blendedIn !== null;
     const amount = snowAmount(block.blendedIn);
-    const subtotal = [rangeLabel(block), snowfallCoverageLabel(block) || timelineUnit(amount),
+    const coverage = snowfallCoverageLabel(block);
+    const subtotal = [rangeLabel(block), available && timelineUnit(amount), coverage,
       conditionLabel(block.category, board.heavy), modelCountLabel(block.contributingCount),
       block.count > 1 && t('Model range: {0}', snowRange(block))].filter(Boolean).join(' · ');
     const days = row.days.slice(blockIndex * 5, (blockIndex + 1) * 5).map((day, offset) => {
@@ -186,7 +188,7 @@ function timelineResort(row, board, selectedDay) {
       </button>`;
     }).join('');
     return `<div class="timeline-range" data-timeline-range="${blockIndex + 1}">
-      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${block.blendedIn === null ? '—' : escape(shortDepth(amount))}</span></p>
+      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${available ? escape(shortDepth(amount)) + (coverage ? '*' : '') : '—'}</span></p>
       <div class="timeline-slots">${days}</div>
     </div>`;
   }).join('');
@@ -217,6 +219,7 @@ function timelineDate(days, index) {
 
 function renderTimeline(board, selectedDay) {
   const detail = renderTimelineDetail(board, selectedDay);
+  const hasPartialTotal = board.rows.some(row => row.blocks.some(block => block.blendedIn !== null && block.coveredDays < 5));
   return `<header class="timeline-title">
     <h1 id="comparison-heading">${t('Compare resorts')}</h1>
     ${viewSwitch(true)}
@@ -250,6 +253,7 @@ function renderTimeline(board, selectedDay) {
       </ul>
       <p>${t('Full bar at {0}', depthThreshold(board.maximum))}</p>
       <p class="timeline-window">${t('Each date includes the previous night, from 4 pm the previous day to 4 pm that day, Pacific time.')} ${t('A dash marks incomplete snowfall coverage.')}</p>
+      <p class="timeline-window">${t('Each daily bar rounds up. Five-day totals add the unrounded amounts and round up once.')}${hasPartialTotal ? ' ' + t('An asterisk marks a subtotal for the available days.') : ''}</p>
     </div>
   </section>
   <div class="compare-foot timeline-foot">

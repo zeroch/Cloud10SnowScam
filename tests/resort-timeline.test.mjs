@@ -90,8 +90,9 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   entries.summitcentral.data.models = [];
   const { rows } = timeline(entries);
   assert.equal(rows[0].days[3].blendedIn, null);
-  assert.equal(rows[0].blocks[0].blendedIn, null);
-  assert.equal(rows[0].blocks[0].category, 'neutral');
+  assert.equal(rows[0].blocks[0].blendedIn, 5);
+  assert.equal(rows[0].blocks[0].coveredDays, 4);
+  assert.equal(rows[0].blocks[0].category, 'wet');
   assert.equal(rows[0].observation.reading.value, 1);
   assert.equal(rows[1].observation.reading.value, 0);
   assert.equal(rows[2].observation.reading, null);
@@ -99,6 +100,9 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   assert.equal(rows[3].observation.reading.state, 'stale');
   assert.equal(rows[3].observation.reading.value, 2);
   const html = renderComparison(timeline(entries));
+  assert.match(html, /Days 1–5 · 5 inches · 4 of 5 days available/);
+  assert.match(html, /aria-hidden="true">5″\*<\/span>/);
+  assert.match(html, /An asterisk marks a subtotal for the available days/);
   assert.match(html, /Forecast unavailable/);
   assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span aria-hidden="true">—<\/span>/);
   assert.match(html, /Stale/);

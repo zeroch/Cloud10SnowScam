@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { forecastWindow } from '../src/forecast.mjs';
 import { setDisplayLanguage, setDisplayUnits } from '../src/i18n.mjs';
 import chinese from '../public/clone/zh-CN.mjs';
-import { RESORT } from '../src/config.mjs';
+import { MORNING_RESORTS, RESORT } from '../src/config.mjs';
 import { overnightFixture, EXAMPLE_NOW } from './fixtures/overnight.mjs';
 import { horizonFixture, HORIZON_NOW } from './fixtures/horizon.mjs';
 import { mondaySnowfallFixture, MONDAY_NOW } from './fixtures/resort-comparison.mjs';
@@ -367,9 +367,9 @@ test('resort Today names the opening forecast and anchors the 24-hour estimate t
   const [card, details] = html.split('<details id="tomorrow-details"');
   assert.match(card, /Today<\/h2><p>Fri, Oct 16<\/p>/);
   assert.match(card, /Still expected to fall[\s\S]*?1–3[\s\S]*?6:00 AM–8:00 AM · Fri, Oct 16 PT/);
-  assert.match(card, /NWAC snow-board accumulation[\s\S]*?<strong>4<\/strong>[\s\S]*?24h estimate · as of Fri, Oct 16 6:00 AM PT/);
+  assert.match(card, /<h3><strong>24H Snow<\/strong><\/h3>[\s\S]*?<strong>4<\/strong>[\s\S]*?24h estimate · as of Fri, Oct 16 6:00 AM PT/);
   assert.doesNotMatch(card, /Since last clear|<strong>12<\/strong>/);
-  assert.ok(card.indexOf('Still expected to fall') < card.indexOf('NWAC snow-board accumulation'));
+  assert.ok(card.indexOf('Still expected to fall') < card.indexOf('24H Snow'));
   assert.match(details, /Opening forecast[\s\S]*?8:00 AM/);
   assert.match(details, /Personal snow rating: Good/);
   assert.doesNotMatch(details, /data-target-inches=/);
@@ -393,13 +393,15 @@ test('resort Today and its 15-day chart show the same Monday snowfall total', ()
 
   for (const model of snapshot.models) model.points = model.points.filter(point => point.time >= Date.parse('2026-11-30T08:00Z'));
   assert.match(view.summary(snapshot, current), /<h3>Full-day snowfall estimate<\/h3>\s*<p[^>]*>Incomplete snowfall coverage<\/p>/);
-  assert.match(view.extendedOutlook(snapshot, current), /aria-label="Nov 30: Incomplete snowfall coverage/);
+  const partial = view.extendedOutlook(snapshot, current);
+  assert.match(partial, /aria-label="Nov 30: Incomplete snowfall coverage/);
+  assert.match(partial, /Days 1–5<\/span>\s*<strong>1<small> in<\/small><\/strong>\s*<small>4 of 5 days available/);
 });
 
 test('resort Today leads with reported zero by day and keeps the next opening forecast in Details', () => {
   const now = Date.parse('2026-10-16T18:00Z');
   const snapshot = overnightFixture({ now });
-  snapshot.morning = { station: { stid: '50', snowfall24h: { value: 12, observedAt: now - H, state: 'fresh' },
+  snapshot.morning = { station: { ...MORNING_RESORTS[RESORT.id].station, snowfall24h: { value: 12, observedAt: now - H, state: 'fresh' },
     depthGain24h: { value: 0, observedAt: now - H, state: 'fresh' } } };
   snapshot.models.forEach((model, index) => {
     for (const point of model.points) point.snowIn = point.time === Date.parse('2026-10-16T23:00Z') ? (index === 0 ? 0 : 1)
@@ -407,9 +409,9 @@ test('resort Today leads with reported zero by day and keeps the next opening fo
   });
   const current = { ...state, page: 'stevens', now };
   const [card, details] = view.summary(snapshot, current).split('<details id="tomorrow-details"');
-  assert.match(card, /NWAC snow-board accumulation[\s\S]*?<strong>0<\/strong>[\s\S]*?24h estimate · as of Fri, Oct 16 10:00 AM PT/);
+  assert.match(card, /24H Snow[\s\S]*?<strong>0<\/strong>[\s\S]*?24h estimate · as of Fri, Oct 16 10:00 AM PT/);
   assert.match(card, /Still expected to fall[\s\S]*?0–1[\s\S]*?11:00 AM–4:00 PM · Fri, Oct 16 PT/);
-  assert.ok(card.indexOf('NWAC snow-board accumulation') < card.indexOf('Still expected to fall'));
+  assert.ok(card.indexOf('24H Snow') < card.indexOf('Still expected to fall'));
   assert.match(details, /Opening forecast[\s\S]*?Fri, Oct 16 4:00 PM PT → Sat, Oct 17 8:00 AM PT[\s\S]*?7 in/);
 
   snapshot.sources[0].status = 'stale';
@@ -417,9 +419,14 @@ test('resort Today leads with reported zero by day and keeps the next opening fo
   assert.match(saved, /Still expected to fall[\s\S]*?Saved forecast · update overdue/);
   snapshot.sources[0].status = 'cached';
   snapshot.morning.station.depthGain24h.state = 'stale';
+  const stale = view.summary(snapshot, current).split('<details id="tomorrow-details"')[0];
+  assert.match(stale, /<h3><strong>24H Snow<\/strong><\/h3>\s*<p class="resort-snowfall-value"><strong>0<\/strong> <span>in<\/span><\/p>\s*<p class="resort-snowfall-period">Stale reading · Fri, Oct 16 10:00 AM PT<\/p>/);
+  assert.match(view.morningConditions(snapshot), /24H Snow<\/span>\s*<strong>0<span> in<\/span><\/strong><small>Stale reading · Fri, Oct 16 10:00 AM PT<\/small>/);
+
+  snapshot.morning.station.depthGain24h = null;
   snapshot.models.forEach(model => model.points.find(point => point.time === now + H).snowIn = null);
   const missing = view.summary(snapshot, current).split('<details id="tomorrow-details"')[0];
-  assert.match(missing, /NWAC snow-board accumulation[\s\S]*?No recent 24h estimate/);
+  assert.match(missing, /24H Snow[\s\S]*?No recent 24h estimate/);
   assert.doesNotMatch(missing, /<strong>12<\/strong>/);
   assert.match(missing, /Still expected to fall[\s\S]*?Forecast unavailable/);
 });

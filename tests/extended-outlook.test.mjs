@@ -68,16 +68,38 @@ test('Today keeps its completed ski-day total until Pacific midnight', () => {
   assert.equal(result.days[0].count, 1);
 });
 
-test('a saved snapshot missing the preceding night leaves the first day and five-day total incomplete', () => {
+test('a saved snapshot missing the preceding night keeps the available days in the subtotal', () => {
   const model = makeModel('old', 400, () => 0, MIDNIGHT);
   const { days, blocks } = forecast.fifteenDayForecast({ models: [model] }, NOW);
-  for (const incomplete of [days[0], blocks[0]]) {
-    assert.equal(incomplete.blendedIn, null);
-    assert.equal(incomplete.count, 0);
-    assert.equal(incomplete.contributingCount, 1);
-  }
+  assert.equal(days[0].blendedIn, null);
+  assert.equal(days[0].count, 0);
+  assert.equal(days[0].contributingCount, 1);
   assert.equal(days[1].blendedIn, 0);
+  assert.equal(blocks[0].blendedIn, 0);
+  assert.equal(blocks[0].count, 1);
+  assert.equal(blocks[0].coveredDays, 4);
   assert.equal(blocks[1].blendedIn, 0);
+  assert.equal(blocks[1].coveredDays, 5);
+});
+
+test('partial subtotals and model ranges sum unrounded snowfall across the same available days', () => {
+  const models = [
+    makeModel('a', 400, i => i % 24 === 0 ? [0, .4, 99, .4, .3, 1][i / 24] ?? 0 : 0),
+    makeModel('b', 400, i => i % 24 === 0 ? [0, .6, 99, .6, .5, 1][i / 24] ?? 0 : 0),
+    makeModel('short', 24, i => i === 24 ? .5 : 0),
+  ];
+  for (const model of models) model.points = model.points.filter(point => point.time !== START + 25 * H);
+  const { days, blocks: [block] } = forecast.fifteenDayForecast({ models }, NOW);
+  assert.deepEqual(days.slice(0, 5).map(day => day.blendedIn), [.5, null, .5, .4, 1]);
+  assert.equal(block.coveredDays, 4);
+  assert.equal(block.blendedIn, 2.4);
+  assert.equal(forecast.snowAmount(block.blendedIn), '3');
+  assert.deepEqual([block.min, block.max, block.count, block.contributingCount], [2.1, 2.7, 2, 3]);
+  assert.deepEqual(block.models.map(model => [model.covered, model.expected]), [[96, 96], [96, 96], [24, 96]]);
+
+  const missing = forecast.fifteenDayForecast({ models: [] }, NOW).blocks[0];
+  assert.equal(missing.coveredDays, 0);
+  assert.equal(missing.blendedIn, null);
 });
 
 test('forecast provider also requests past UTC dates for the preceding night', () => {
