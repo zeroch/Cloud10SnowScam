@@ -52,7 +52,7 @@ jobs:
     name: Stage and verify ${{ needs.select.outputs.sha }}
     needs: select
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     # Only one upload at a time may move the shared staging bookmark.
     concurrency:
       group: cloud10-staging
@@ -106,7 +106,7 @@ jobs:
             printf 'Authorization: Bearer %s\n' "$token" > "$RUNNER_TEMP/forecast-refresh.headers"
             echo "FORECAST_REFRESH_HEADERS=$RUNNER_TEMP/forecast-refresh.headers" >> "$GITHUB_ENV"
             refresh_hash=$(printf '%s' "$token" | sha256sum | cut -d ' ' -f 1)
-            refresh_expires=$(node -p 'Date.now() + 20 * 60_000')
+            refresh_expires=$(node -p 'Date.now() + 45 * 60_000')
           fi
           jq --arg db "$D1_ID" --arg sha "$RELEASE_SHA" \
             --arg hash "$refresh_hash" --arg expires "$refresh_expires" --slurpfile runtime "$runtime" \

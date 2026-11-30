@@ -170,9 +170,10 @@ for (const id of ['ecmwf_ifs025', 'gfs_hrrr']) {
 const token = 'a'.repeat(64);
 const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
 const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-const stagingEnv = {...env, FORECAST_REFRESH_HASH: hash, FORECAST_REFRESH_EXPIRES_MS: String(refreshAt + 7 * hour)};
+const stagingEnv = {...env, FORECAST_REFRESH_HASH: hash, FORECAST_REFRESH_EXPIRES_MS: String(refreshAt + 10 * hour)};
 const stageOrigin = 'https://1234abcd-cloud10-forecast.test-account.workers.dev';
 let fieldSet, refreshRequests = 0;
+const visibleDeadline = time => Math.min(time + 6 * hour, Math.ceil(time / hour) * hour + 5 * hour);
 const stagedWeather = url => {
   fieldSet = new URL(url).searchParams.get('hourly').split(',').sort().join(',');
   refreshRequests++;
@@ -189,7 +190,7 @@ await run(Math.floor(refreshAt / hour) * hour, unavailable);
 assert.equal((await prepareForecast(RESORTS[0], {origin: 'https://forecast.cloud10snow.com'})).status, 404);
 assert.equal((await prepareForecast(RESORTS[0], {origin: 'https://staging-cloud10-forecast.test-account.workers.dev'})).status, 404);
 assert.equal((await prepareForecast(RESORTS[0], {bearer: 'b'.repeat(64)})).status, 404);
-assert.equal((await prepareForecast(RESORTS[0], {clock: refreshAt + 7 * hour})).status, 404);
+assert.equal((await prepareForecast(RESORTS[0], {clock: refreshAt + 10 * hour})).status, 404);
 assert.equal(refreshRequests, 0);
 
 const noWetBulb = structuredClone(weather);
@@ -200,6 +201,17 @@ assert.equal(deferred.status, 503);
 assert.equal(deferred.headers.get('Retry-After'), '240');
 assert.equal(refreshRequests, 0, 'the scheduled forecast window is reserved');
 await run(previousCycle, () => Response.json(noWetBulb));
+const delayedDelivery = previousCycle + 4 * minute + 1000;
+const delayed = await prepareForecast(RESORTS[2], {clock: delayedDelivery});
+assert.equal(delayed.status, 503);
+assert.equal(delayed.headers.get('Retry-After'), '60');
+assert.equal(refreshRequests, 0);
+for (let phase = 1; phase < RESORTS.length; phase++) {
+  await collectProduction(db, previousCycle + phase * minute, () => Response.json(noWetBulb), () => delayedDelivery);
+}
+const settled = await prepareForecast(RESORTS[2], {clock: delayedDelivery, upstream: () => Response.json(noWetBulb)});
+assert.match((await settled.json()).reason, /wet-bulb/, 'staging resumes once the scheduled requests settle');
+
 let rateLimitedRequests = 0;
 const stageLimited = () => {
   rateLimitedRequests++;
@@ -220,7 +232,7 @@ assert.match((await incomplete.json()).reason, /wet-bulb/);
 for (const resort of RESORTS) {
   const response = await prepareForecast(resort);
   assert.equal(response.status, 200, 'stage prepared ' + resort.id);
-  assert.deepEqual(await response.json(), { ready: true, refreshed: true, fieldSet, readyUntil: refreshAt + 6 * hour });
+  assert.deepEqual(await response.json(), { ready: true, refreshed: true, fieldSet, readyUntil: visibleDeadline(refreshAt) });
   const dashboard = await (await get('/api/resorts/' + resort.id + '/dashboard', refreshAt)).json();
   assert.equal(dashboard.forecastFieldSet, fieldSet);
   assert.equal(dashboard.models.find(model => model.id === 'gfs_hrrr').points[48].wetBulbF, 30);
@@ -254,7 +266,15 @@ assert.equal(refreshRequests, previousRequests, 'staging reuses a compatible can
 const nearExpiry = refreshAt + 6 * hour - 10 * minute;
 const renewed = await prepareForecast(RESORTS[3], {clock: nearExpiry});
 assert.equal(renewed.status, 200);
-assert.equal((await renewed.json()).readyUntil, nearExpiry + 6 * hour, 'staging renews a forecast about to expire');
+assert.equal((await renewed.json()).readyUntil, visibleDeadline(nearExpiry), 'staging renews a forecast about to expire');
+
+const sparseAt = refreshAt + 8 * hour;
+const lastWetBulbHour = Math.ceil(sparseAt / hour) * hour;
+const sparse = structuredClone(weather);
+sparse.hourly.wet_bulb_temperature_2m_gfs_hrrr = sparse.hourly.time.map(time => time * 1000 === lastWetBulbHour ? 30 : null);
+const sparsePrepared = await prepareForecast(RESORTS[2], {clock: sparseAt, upstream: () => Response.json(sparse)});
+assert.equal(sparsePrepared.status, 200);
+assert.equal((await sparsePrepared.json()).readyUntil, lastWetBulbHour, 'the deadline ends when the final wet-bulb hour passes');
 
 sql.close();
 console.log('Verified hourly NWAC and six-hour forecast and road collection, health, pilot handoff, and browser routes.');

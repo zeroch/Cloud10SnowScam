@@ -13,6 +13,7 @@ const trialStationsCron = '31-34 * 26,27 NOV *';
 const versionHost = /^[0-9a-f]{8}-cloud10-forecast\.[a-z0-9-]+\.workers\.dev$/;
 const forecastMinute = 22;
 const promotionLead = 20 * minute;
+const forecastSources = RESORTS.map(resort => resortCacheKey(resort, 'forecast'));
 
 function collectionSlot(window, tick) {
   const start = window ? Math.floor(window.start_ms / minute) : forecastMinute;
@@ -79,25 +80,37 @@ async function authorizeForecastRefresh(request, env, hostname, now) {
   return hash === env.FORECAST_REFRESH_HASH;
 }
 
+async function scheduledForecastWait(db, window, now) {
+  const offset = now % COLLECTION_INTERVAL;
+  const collectionEnd = (forecastMinute + RESORTS.length) * minute;
+  // Cron accepts an invocation up to 30 minutes after its scheduled time.
+  const deadline = collectionEnd + halfHour;
+  if (offset < (forecastMinute - 1) * minute || offset >= deadline) return 0;
+  if (offset < collectionEnd) return Math.ceil((collectionEnd - offset) / 1000);
+
+  const round = collectionSlot(window, Math.floor((now - offset) / minute) + forecastMinute);
+  const { completed } = await db.prepare(`SELECT count(*) AS completed FROM production_attempts
+    WHERE slot=? AND source_key IN (${forecastSources.map(() => '?').join(',')})
+    AND outcome NOT IN ('attempting','received')`).bind(round, ...forecastSources).first();
+  return completed === forecastSources.length ? 0 : Math.min(60, Math.ceil((deadline - offset) / 1000));
+}
+
 async function prepareForecast(db, resort, now, upstream, clock) {
   const read = time => selectForecastSnapshot(db, resort, time, {
     production: true, readyOnly: true, minimumRemainingMs: promotionLead, columns: 'fetched_ms',
   });
   const ready = (saved, refreshed) => ({
-    ready: true, refreshed, fieldSet: FORECAST_FIELD_SET, readyUntil: saved.fetched_ms + COLLECTION_INTERVAL,
+    ready: true, refreshed, fieldSet: FORECAST_FIELD_SET, readyUntil: saved.ready_until,
   });
   const saved = await read(now);
   if (saved) return ready(saved, false);
 
-  // Give the active Worker priority for the scheduled Open-Meteo requests.
-  const cycleOffset = now % COLLECTION_INTERVAL;
-  const collectionEnd = (forecastMinute + RESORTS.length) * minute;
-  if (cycleOffset >= (forecastMinute - 1) * minute && cycleOffset < collectionEnd) {
-    return { ready: false, reason: 'Scheduled forecast collection window', retryAfter: Math.ceil((collectionEnd - cycleOffset) / 1000) };
-  }
   const window = await db.prepare('SELECT start_ms FROM pilot_window WHERE id=1').first();
-  const slot = collectionSlot(window, Math.floor(now / minute));
+  const started = clock();
+  const slot = collectionSlot(window, Math.floor(started / minute));
   if (window && slot < 48) return { ready: false, reason: 'The pilot owns forecast collection' };
+  const retryAfter = await scheduledForecastWait(db, window, started);
+  if (retryAfter) return { ready: false, reason: 'Scheduled forecast collection window', retryAfter };
   const job = jobFor(RESORTS.indexOf(resort));
   const key = preparedForecastKey(resort);
   await sample(db, {
@@ -106,7 +119,7 @@ async function prepareForecast(db, resort, now, upstream, clock) {
     deferWhenBusy: true,
     parse(body, fetchedAt) {
       const snapshot = job.parse(body, fetchedAt);
-      if (!hasVisibleForecastInputs(snapshot, fetchedAt)) {
+      if (!hasVisibleForecastInputs(snapshot, fetchedAt, promotionLead)) {
         throw new Error('No overlapping HRRR and IFS wet-bulb data in the first six forecast hours');
       }
       return snapshot;

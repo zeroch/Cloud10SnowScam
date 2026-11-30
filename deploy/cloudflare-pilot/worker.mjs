@@ -40,10 +40,11 @@ function matchingWetBulbTimes(models) {
   return hrrr.filter(point => Number.isFinite(point.wetBulbF) && ifsTimes.has(point.time)).map(point => point.time);
 }
 
-export function hasVisibleForecastInputs(snapshot, now) {
+export function hasVisibleForecastInputs(snapshot, now, minimumRemainingMs) {
   if (!requestsWetBulb) return true;
   const start = visibleForecastStart(now);
-  return snapshot.wetBulbTimes.some(time => time >= start && time < start + VISIBLE_HOURS * HOUR);
+  const minimum = Math.max(start, now + minimumRemainingMs);
+  return snapshot.wetBulbTimes.some(time => time >= minimum && time < start + VISIBLE_HOURS * HOUR);
 }
 
 function forecastSnapshot(body, now) {
@@ -203,15 +204,20 @@ export function selectForecastSnapshot(db, resort, now, { production = false, co
   const key = resortCacheKey(resort, 'forecast');
   if (!production) return db.prepare(`SELECT ${columns} FROM pilot_latest WHERE source_key=?`).bind(key).first();
   const start = visibleForecastStart(now);
+  const visibleBounds = requestsWetBulb ? [Math.max(start, now + minimumRemainingMs), start + VISIBLE_HOURS * HOUR] : [];
+  const visibleWetBulb = "FROM json_each(payload,'$.wetBulbTimes') WHERE value>=? AND value<?";
   const compatible = "fetched_ms<=? AND fetched_ms>? AND json_extract(payload,'$.forecastFieldSet')=?" +
-    (requestsWetBulb ? " AND EXISTS (SELECT 1 FROM json_each(payload,'$.wetBulbTimes') WHERE value>=? AND value<?)" : '');
-  const values = [now, now - COLLECTION_INTERVAL + minimumRemainingMs, FORECAST_FIELD_SET,
-    ...(requestsWetBulb ? [start, start + VISIBLE_HOURS * HOUR] : [])];
-  const query = `SELECT ${columns} FROM pilot_latest WHERE source_key IN (?,?)`;
+    (requestsWetBulb ? ` AND EXISTS (SELECT 1 ${visibleWetBulb})` : '');
+  const values = [now, now - COLLECTION_INTERVAL + minimumRemainingMs, FORECAST_FIELD_SET, ...visibleBounds];
+  const scope = 'FROM pilot_latest WHERE source_key IN (?,?)';
   const keys = [key, preparedForecastKey(resort)];
   if (readyOnly) {
-    return db.prepare(`${query} AND ${compatible} ORDER BY fetched_ms DESC LIMIT 1`).bind(...keys, ...values).first();
+    const expiry = 'fetched_ms+' + COLLECTION_INTERVAL;
+    const readyUntil = requestsWetBulb ? `min(${expiry}, (SELECT max(value) ${visibleWetBulb}))` : expiry;
+    return db.prepare(`SELECT ${columns},${readyUntil} AS ready_until ${scope}
+      AND ${compatible} ORDER BY fetched_ms DESC LIMIT 1`).bind(...visibleBounds, ...keys, ...values).first();
   }
+  const query = `SELECT ${columns} ${scope}`;
   // An older active Worker continues writing the canonical key while the new build is staged.
   return db.prepare(`${query} ORDER BY CASE WHEN ${compatible} THEN 0
     WHEN source_key=? THEN 1 ELSE 2 END, fetched_ms DESC LIMIT 1`).bind(...keys, ...values, key).first();

@@ -27,6 +27,7 @@ class VerifyLiveTest(unittest.TestCase):
             auth.write_text("Authorization: Bearer test-only\n")
             checks.write_text(json.dumps([{"route": "/", "sha256": hashlib.sha256(b"page").hexdigest()}]))
             refreshed = []
+            deferred = []
             hours = 432 if prepare else 384
             forecast = {
                 "generatedAt": 123,
@@ -50,8 +51,14 @@ class VerifyLiveTest(unittest.TestCase):
                     self.assertEqual(method, "POST")
                     self.assertIn("@" + str(auth), command)
                     self.assertTrue(sensitive)
-                    refreshed.append(path.rsplit("/", 1)[-1])
-                    data = {"ready": True, "refreshed": True, "fieldSet": "wet_bulb_temperature_2m", "readyUntil": 21600123}
+                    resort_id = path.rsplit("/", 1)[-1]
+                    if not deferred:
+                        deferred.append(resort_id)
+                        status = 503
+                        data = {"ready": False, "retryAfter": 1}
+                    else:
+                        refreshed.append(resort_id)
+                        data = {"ready": True, "refreshed": True, "fieldSet": "wet_bulb_temperature_2m", "readyUntil": 21600123}
                 else:
                     self.assertFalse(sensitive)
                     if path == "/":
@@ -84,9 +91,14 @@ class VerifyLiveTest(unittest.TestCase):
             environment = {"FORECAST_REFRESH_HEADERS": str(auth)} if prepare else {}
             argv = [str(VERIFY), VERSION, str(checks), str(output), "sha"]
             with (patch.object(sys, "argv", argv), patch.dict(os.environ, environment, clear=True),
-                  patch("subprocess.check_output", side_effect=respond), contextlib.redirect_stdout(io.StringIO())):
+                  patch("subprocess.check_output", side_effect=respond), patch("time.sleep") as delay,
+                  contextlib.redirect_stdout(io.StringIO())):
                 runpy.run_path(str(VERIFY), run_name="__main__")
 
+            if prepare:
+                delay.assert_called_once_with(1)
+            else:
+                delay.assert_not_called()
             self.assertEqual(refreshed, list(RESORTS) if prepare else [])
             report = json.loads(output.read_text())
             self.assertEqual([resort["hours"] for resort in report["resorts"]], [hours] * 4)

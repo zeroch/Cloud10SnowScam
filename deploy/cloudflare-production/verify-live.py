@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlsplit
 
 origin, manifest_path, output = sys.argv[1:4]
@@ -25,14 +26,33 @@ if forecast_headers:
 def fetch(path, method="GET", headers=None):
     # Curl can discard the body of a failed attempt when it writes to a file.
     with tempfile.NamedTemporaryFile() as download:
-        command = ["curl", "-4", "-sS", "--compressed", "--retry", "4" if headers else "2",
+        command = ["curl", "-4", "-sS", "--compressed", "--retry", "0" if headers else "2",
                    "--connect-timeout", "6", "--max-time", "20", "-X", method, "-w", "%{http_code}",
                    "--output", download.name]
         if headers:
-            command += ["--header", "@" + headers, "--retry-max-time", "330"]
+            command += ["--header", "@" + headers]
         command.append(origin.rstrip("/") + path)
         code = subprocess.check_output(command)
         return int(code), download.read()
+
+
+def prepare_requested_forecast(resort_id, deadline):
+    while True:
+        code, response = fetch("/_stage/forecast-refresh/" + resort_id, "POST", forecast_headers)
+        try:
+            result = json.loads(response)
+        except (ValueError, UnicodeError):
+            result = {}
+        if code == 200:
+            if (not isinstance(result, dict) or result.get("ready") is not True
+                    or not isinstance(result.get("fieldSet"), str) or not result["fieldSet"]
+                    or not isinstance(result.get("readyUntil"), int)):
+                raise ValueError(f"{resort_id} did not return a ready forecast.")
+            return result
+        delay = result.get("retryAfter") if code == 503 and isinstance(result, dict) else None
+        if not isinstance(delay, int) or delay <= 0 or time.monotonic() + delay > deadline:
+            raise ValueError(f"Could not prepare {resort_id} forecast (HTTP {code}): {response[:300].decode(errors='replace')}")
+        time.sleep(delay)
 
 
 def has_visible_snow_level_inputs(data):
@@ -68,14 +88,10 @@ if expected_release is not None:
     assert health["release"] == expected_release, health
 prepared = {}
 if forecast_headers:
+    deadline = time.monotonic() + 40 * 60
     for resort in resorts:
         resort_id = resort["id"]
-        code, response = fetch("/_stage/forecast-refresh/" + resort_id, "POST", forecast_headers)
-        if code != 200:
-            raise ValueError(f"Could not prepare {resort_id} forecast (HTTP {code}): {response[:300].decode(errors='replace')}")
-        result = json.loads(response)
-        if result.get("ready") is not True or not result.get("fieldSet") or not isinstance(result.get("readyUntil"), int):
-            raise ValueError(f"{resort_id} did not return a ready forecast.")
+        result = prepare_requested_forecast(resort_id, deadline)
         prepared[resort_id] = result
         print(f"{resort_id}: {'refreshed' if result.get('refreshed') else 'reused'} compatible forecast")
     status, body = fetch("/api/health")
