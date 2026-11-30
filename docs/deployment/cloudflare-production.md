@@ -1,6 +1,6 @@
 # Release Cloud10 to Cloudflare
 
-For AI changes, push a `codex/` branch. The Actions bot opens a PR against `main` and requests `@zeroch` for review. Merge requires one approving review, an up-to-date branch and passing **Cloud10 CI**. The check runs the Node tests, release selection tests, collector handoff checks and Wrangler checks. Each successful push build on `main` captures the Worker and browser files together for 90 days. [Agent procedure](../../AGENTS.md)
+For AI changes, push a `codex/` branch. **Cloud10 CI** starts on the push, and the Actions bot opens a PR for `@zeroch`. The reviewer can approve before or after CI finishes. GitHub automatically squash-merges the reviewed commit when the branch is up to date and all required checks pass. CI runs the Node tests, release selection tests, collector handoff checks and Wrangler checks. Each successful push build on `main` captures the Worker and browser files together for 90 days. [Agent procedure](../../AGENTS.md)
 
 ## Preview each merged PR
 
@@ -26,6 +26,8 @@ The GitHub **Roll back production** workflow can restore a deployment created by
 ## Repository and Worker setup
 
 The repository has an active branch ruleset for `main`. The importable settings are in [main.json](../../.github/rulesets/main.json). The required check is **Cloud10 CI** from the GitHub Actions app and the bypass list is empty.
+
+In **Settings → General → Pull Requests**, enable **Allow auto-merge**. Install the private **Cloud10 PR Merge** GitHub App on this repository with **Contents**, **Pull requests** and **Workflows** set to **Read and write**. In **Settings → Environments → pr-auto-merge**, allow the selected branch `main` and store the App's client ID in the environment variable `MERGE_APP_CLIENT_ID` and its private key in the environment secret `MERGE_APP_PRIVATE_KEY`. The enrollment workflow reads PR metadata from the GitHub API and scopes its installation token to this repository. Using the App for the merge lets the resulting push trigger CI and staging.
 
 The GitHub environment **production** holds the Worker credentials and restricts jobs to `main`. Staging uses this environment to upload a preview. Environment approval and wait timers are disabled so every successful merge can stage. Production traffic is controlled in the Cloudflare dashboard.
 
