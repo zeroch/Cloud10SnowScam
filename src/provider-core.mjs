@@ -73,11 +73,21 @@ export function parseForecast(json) {
     const snow = field('snowfall'), temperature = field('temperature_2m'), precip = field('precipitation');
     const wind = field('wind_speed_10m'), gust = field('wind_gusts_10m');
     const cloud = json.hourly_units[`cloud_cover_${model.id}`] === '%' ? field('cloud_cover') : null;
-    const points = json.hourly.time.map((time, i) => ({
-      time: finite(time) ? time * 1000 : null, snowIn: bounded(snow[i], 0, 20),
-      temperatureF: bounded(temperature?.[i], -80, 130), precipIn: bounded(precip?.[i], 0, 8),
-      windMph: bounded(wind?.[i], 0, 200), gustMph: bounded(gust?.[i], 0, 250), cloudPct: bounded(cloud?.[i], 0, 100),
-    })).filter(p => finite(p.time));
+    const usesWetBulb = model.id === 'ecmwf_ifs025' || model.id === 'gfs_hrrr';
+    const wetBulb = usesWetBulb && json.hourly_units[`wet_bulb_temperature_2m_${model.id}`] === '°F'
+      ? field('wet_bulb_temperature_2m') : null;
+    const points = json.hourly.time.map((time, i) => {
+      const point = {
+        time: finite(time) ? time * 1000 : null, snowIn: bounded(snow[i], 0, 20),
+        temperatureF: bounded(temperature?.[i], -80, 130), precipIn: bounded(precip?.[i], 0, 8),
+        windMph: bounded(wind?.[i], 0, 200), gustMph: bounded(gust?.[i], 0, 250), cloudPct: bounded(cloud?.[i], 0, 100),
+      };
+      if (wetBulb) {
+        const wetBulbF = bounded(wetBulb[i], -80, 130);
+        if (wetBulbF !== null) point.wetBulbF = wetBulbF;
+      }
+      return point;
+    }).filter(p => finite(p.time));
     return { ...model, points };
   });
   if (!models.length) throw new Error('No named model forecasts were returned');
@@ -118,7 +128,7 @@ export async function fetchText(url, fetchFn = fetch, now = Date.now()) {
 export function forecastRequestUrl(resort = RESORT) {
   // After a Pacific evening crosses UTC midnight, yesterday's 4 pm can
   // be two UTC dates back. Keep that boundary available alongside 16 future days.
-  const params = new URLSearchParams({ latitude: resort.latitude, longitude: resort.longitude, elevation: resort.elevationM, hourly: 'snowfall,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover', models: MODELS.map(m => m.id).join(','), past_days: '2', forecast_days: '16', timeformat: 'unixtime', timezone: 'UTC', temperature_unit: 'fahrenheit', precipitation_unit: 'inch', wind_speed_unit: 'mph' });
+  const params = new URLSearchParams({ latitude: resort.latitude, longitude: resort.longitude, elevation: resort.elevationM, hourly: 'snowfall,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,wet_bulb_temperature_2m', models: MODELS.map(m => m.id).join(','), past_days: '2', forecast_days: '16', timeformat: 'unixtime', timezone: 'UTC', temperature_unit: 'fahrenheit', precipitation_unit: 'inch', wind_speed_unit: 'mph' });
   return `https://api.open-meteo.com/v1/forecast?${params}`;
 }
 export function validateForecastCoverage(data, now) {

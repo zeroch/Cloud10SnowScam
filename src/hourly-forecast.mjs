@@ -47,12 +47,25 @@ function levelBand(feet, bands) {
   return wholeFeet <= bands.purpleMax ? 'purple' : 'green';
 }
 
+function estimateSnowLevel(elevationFt, ifsWetBulbF, hrrrWetBulbF) {
+  if (!finite(ifsWetBulbF) || !finite(hrrrWetBulbF)) return null;
+  const wetBulbC = ((ifsWetBulbF + hrrrWetBulbF) / 2 - 32) / 1.8;
+  // Project the 0.5°C wet-bulb height using a fixed 6.5°C/km lapse rate.
+  return Math.max(0, elevationFt + (wetBulbC - 0.5) / (0.0065 * 0.3048));
+}
+
+function roundSnowLevel(feet) {
+  // Account for floating-point noise at the midpoint between 100-ft increments.
+  return feet === null ? null : Math.round(Number(feet.toPrecision(15)) / 100) * 100;
+}
+
 export function hourlyForecast(data, now) {
   const start = Math.ceil(now / HOUR) * HOUR;
   const points = data.models.find(model => model.id === 'ecmwf_ifs025')?.points ?? [];
   const byTime = new Map(points.map(point => [point.time, point]));
+  const hrrr = data.models.find(model => model.id === 'gfs_hrrr')?.points ?? [];
+  const hrrrWetBulbByTime = new Map(hrrr.map(point => [point.time, point.wetBulbF]));
   const end = start + HOURLY_COUNT * HOUR;
-  const intervals = (data.snowLevels ?? []).filter(interval => interval.start < end && interval.end > start);
   const elevation = Math.round(data.resort.elevationFt);
   const bands = { blueMax: elevation - 2000, purpleMin: elevation - 300, purpleMax: elevation + 300 };
   const hours = Array.from({ length: HOURLY_COUNT }, (_, index) => {
@@ -63,18 +76,14 @@ export function hourlyForecast(data, now) {
     const snowIn = nonnegative(ending?.snowIn);
     const temperatureF = finite(instant?.temperatureF) ? instant.temperatureF : null;
     const cloudPct = instant?.cloudPct <= 100 ? nonnegative(instant.cloudPct) : null;
-    const level = intervals.find(period => period.start <= time && period.end >= time + HOUR);
-    const feet = nonnegative(level?.feet);
-    // Drop meter-to-foot conversion noise before rounding a 50-ft midpoint.
-    const snowLevelFt = feet === null ? null : Math.round(Number(feet.toPrecision(15)) / 100) * 100;
+    const estimatedFeet = estimateSnowLevel(data.resort.elevationFt, instant?.wetBulbF, hrrrWetBulbByTime.get(time));
     return {
-      time, temperatureF, snowIn, cloudPct, snowLevelFt, levelBand: levelBand(feet, bands),
+      time, temperatureF, snowIn, cloudPct,
+      estimatedSnowLevelFt: roundSnowLevel(estimatedFeet), estimatedLevelBand: levelBand(estimatedFeet, bands),
       windMph: nonnegative(instant?.windMph),
       weather: hourlyWeather(snowIn, nonnegative(ending?.precipIn), cloudPct, temperatureF, time, data.resort),
     };
   });
   const totalSnowIn = intervalTotal(points, start, end, 'snowIn').total;
-  const durations = new Set(intervals.map(interval => (interval.end - interval.start) / HOUR));
-  const intervalHours = durations.size === 1 ? [...durations][0] : null;
-  return { hours, bands, totalSnowIn, intervalHours };
+  return { hours, bands, totalSnowIn };
 }
