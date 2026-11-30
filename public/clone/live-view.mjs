@@ -360,15 +360,16 @@ export function daily(data, state) {
       liquid: forecastRange(models, p.start, p.end, 'precipIn'), snowLevelFt: roundSnowLevel(snowLevel(p.start, p.end)) };
   });
   const dates = [...new Set(rows.map(p => p.date))];
-  const weatherValue = (p, field) => amount(representativeWeather(periodValues(models, p.start, p.end, field)), 0);
+  const maximumWeather = (p, field) => Math.max(...periodValues(models, p.start, p.end, field));
   const desktop = `<table class="live-table live-daily"><caption class="cloud-sr-only">${t('Day and night forecasts at {0}, Pacific time', escape(resortFor(data).name))}</caption><thead><tr><th scope="col">${t('Date')}</th><th scope="col">${t('Period')}</th><th scope="col" class="live-daily-snow-heading">${t('Snowfall range')}</th><th scope="col" class="live-daily-level-heading">${t('Snow level')}</th><th scope="col">${t('Temperature')}<br>${weatherUnit('°F')}</th><th scope="col">${t('Wind')}<br>${t('mph')}</th><th scope="col">${t('Gust')}<br>${t('mph')}</th><th scope="col">${t('Cloud')}<br>%</th></tr></thead>${dates.map(date => `<tbody>${rows.filter(p => p.date === date).map((p, i, group) => {
     const elapsed = (p.end-p.start)/HOUR;
     const daytimeHours = SNOW_CLOSE_HOUR - SNOW_OPEN_HOUR;
     const showDuration = p.partial || elapsed !== (p.kind === 'Night' ? 24 - daytimeHours : daytimeHours);
-    const highTemperatureF = Math.max(...periodValues(models, p.start, p.end, 'temperatureF'));
+    const highTemperatureF = maximumWeather(p, 'temperatureF');
     const highTemperature = amount(convertWeather(highTemperatureF, '°F'), 0);
+    const cloudCover = representativeWeather(periodValues(models, p.start, p.end, 'cloudPct'));
     const periodTime = `${formatTime(p.start, { minute: undefined })}–${formatTime(p.end, { minute: undefined })}`;
-    return `<tr class="${p.kind === 'Night' ? 'live-night-row' : ''}">${i === 0 ? `<th class="live-daily-date" scope="rowgroup" rowspan="${group.length}">${formatDate(p.calendarStart, { month: undefined, day: undefined })}<small>${formatDate(p.calendarStart, { weekday: undefined })}</small></th>` : ''}<th class="live-daily-period" scope="row" title="${t('{0} · {1} Pacific', t(p.kind), periodTime)}"><span>${t(p.kind)}</span><small class="${showDuration ? '' : 'cloud-sr-only'}">${periodTime}</small>${showDuration ? `<small class="live-partial">${elapsed} ${t(elapsed===1?'hour':'hours')}${p.partial ? t(' · partial') : t(' · DST')}</small>` : ''}</th>${dailySnowfallCell(p)}${dailySnowLevelCell(p.snowLevelFt)}<td class="live-daily-temperature">${highTemperature}</td><td>${weatherValue(p,'windMph')}</td><td>${weatherValue(p,'gustMph')}</td><td>${weatherValue(p,'cloudPct')}</td></tr>`;
+    return `<tr class="${p.kind === 'Night' ? 'live-night-row' : ''}">${i === 0 ? `<th class="live-daily-date" scope="rowgroup" rowspan="${group.length}">${formatDate(p.calendarStart, { month: undefined, day: undefined })}<small>${formatDate(p.calendarStart, { weekday: undefined })}</small></th>` : ''}<th class="live-daily-period" scope="row" title="${t('{0} · {1} Pacific', t(p.kind), periodTime)}"><span>${t(p.kind)}</span><small class="${showDuration ? '' : 'cloud-sr-only'}">${periodTime}</small>${showDuration ? `<small class="live-partial">${elapsed} ${t(elapsed===1?'hour':'hours')}${p.partial ? t(' · partial') : t(' · DST')}</small>` : ''}</th>${dailySnowfallCell(p)}${dailySnowLevelCell(p.snowLevelFt)}<td class="live-daily-temperature">${highTemperature}</td><td>${amount(maximumWeather(p, 'windMph'), 0)}</td><td>${amount(maximumWeather(p, 'gustMph'), 0)}</td><td>${amount(cloudCover, 0)}</td></tr>`;
   }).join('')}</tbody>`).join('')}</table>`;
   return `${controls('daily',data,state)}${forecastStatus(data)}${models.length ? '' : `<p class="live-empty">${t('No models selected. Choose snowfall models using the filter above.')}</p>`}
     <p class="forecast-table-hint">${t('Scroll horizontally to see all forecast fields.')}</p>
@@ -381,7 +382,7 @@ export function daily(data, state) {
       <p class="live-caption">${t('Snow type uses the median snow level and forecast precipitation. Super snow is more than {0} of blended snowfall in the snow band.', depthThreshold(HEAVY_SNOW_IN))}</p>
       <p class="live-caption">${snowBlendMethod()}</p>
       <p class="live-caption">${t('Snow level shows the median of the hours with data. Blue below {0} ft, purple for wet from {0} to {1} ft, and green above {1} ft.', DAILY_WET_MIN_FT.toLocaleString('en-US'), DAILY_WET_MAX_FT.toLocaleString('en-US'))}</p>
-      <p class="live-caption">${t('Wind, gusts, and cloud cover show the most common whole-number reading for each period. Ties use the median.')}</p>
+      <p class="live-caption">${t('Wind and gusts show the highest forecast value for each period. Cloud cover shows the most common whole-number reading. Ties use the median.')}</p>
       <p class="live-caption">${t('Partial periods show only the labeled hours. Missing snowfall stays unavailable; it never becomes zero.')}</p>
     </details>`;
 }

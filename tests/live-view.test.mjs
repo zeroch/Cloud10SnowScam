@@ -180,22 +180,22 @@ test('daily temperatures and precipitation charts use their selected display uni
   assert.match(cells, /0\.762 cm[^>]*data-amount="0\.3">0\.76<\/td>/);
 });
 
-test('daily wind, gust, and cloud use the most common whole value or the median on ties', () => {
+test('daily wind and gust show the period maximum while cloud uses the most common value', () => {
   const snapshot = data();
   const point = (hour, windMph, gustMph, cloudPct) => ({ time: now + hour * H, windMph, gustMph, cloudPct });
   snapshot.models = [
     { ...snapshot.models[0], points: [
-      point(1, 2.6, 5, 0), point(2, 8, 5, 0), point(3, 9, 13, 100),
-      point(4, 10, 19, 100), point(5, 11, 19, null), point(17, 0, null, 0),
+      point(1, 2.6, 5, 0), point(2, 8, 5, 0), point(3, 9, 13, 50),
+      point(4, 10, 19, 60), point(5, 11, 19, 70), point(17, 0, null, 0), point(18, null, null, 100),
     ] },
-    { id: 'b', label: 'Model B', points: [point(1, 3.1), point(2, 3.4)] },
+    { id: 'b', label: 'Model B', points: [point(1, 13.6, 20.8, 0), point(2, 3.4, null, 80)] },
     { id: 'c', label: 'Model C', points: [1, 2, 3, 4].map(hour => point(hour, 41, 41, 41)) },
   ];
   const html = view.daily(snapshot, { ...state, start: now, end: now + 25 * H, ids: ['a', 'b'] });
   const values = [...html.matchAll(/<tr class="[^"]*">([\s\S]*?)<\/tr>/g)]
     .map(([, row]) => [...row.matchAll(/<td>([^<]*)<\/td>/g)].map(([, value]) => value));
 
-  assert.deepEqual(values, [['3', '13', '50'], ['0', '—', '0'], ['—', '—', '—']]);
+  assert.deepEqual(values, [['14', '21', '0'], ['0', '—', '50'], ['—', '—', '—']]);
   assert.match(html, /Wind<br>mph<\/th><th scope="col">Gust<br>mph<\/th><th scope="col">Cloud<br>%/);
   assert.doesNotMatch(html, /Liquid precip/);
 });
