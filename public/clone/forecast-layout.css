@@ -109,12 +109,13 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 .cloud-page .live-daily .live-daily-period small{font-size:11px}
 .cloud-page .live-daily small{font-size:11px;line-height:1.35}
 .cloud-page .live-daily-temperature{font-size:16px;color:#283744}
-.cloud-page .live-daily-snow{min-width:180px;font-variant-numeric:tabular-nums}
+.cloud-page .live-daily :is(.live-daily-snow,.live-daily-snow-heading){width:1%}
+.cloud-page .live-daily-snow{font-variant-numeric:tabular-nums}
 .cloud-page .live-snow-cell{
-  min-height:36px;display:grid;grid-template-columns:minmax(10px,1fr) max-content minmax(10px,1fr);column-gap:8px;align-items:center
+  min-height:36px;display:grid;grid-template-columns:10px minmax(max-content,1fr) 10px;column-gap:8px;align-items:center
 }
-.cloud-page .live-snow-cell > strong{grid-area:1/2;color:#195b8d;font-size:16px;white-space:nowrap}
-.cloud-page .live-snow-cell > .live-snow-type{grid-area:1/1;justify-self:end}
+.cloud-page .live-snow-cell > strong{grid-area:1/2;justify-self:center;color:#195b8d;font-size:16px;white-space:nowrap}
+.cloud-page .live-snow-cell > .live-snow-type{grid-area:1/1}
 .cloud-page .live-daily-snow[data-no-snow="true"] .live-snow-cell strong{color:#65717e}
 .live-snow-type{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--snow-type-color)}
 .live-snow-type[data-snow-type="rain"]{--snow-type-color:#247741}
@@ -263,7 +264,6 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
  .cloud-page .live-daily .live-daily-period{min-width:60px}
  .cloud-page .live-daily .live-daily-period span{font-size:13px}
  .cloud-page .live-daily .live-daily-period small{font-size:10px}
- .cloud-page .live-daily-snow{min-width:160px}
  .cloud-page .live-snow-cell strong{font-size:14px}
  .cloud-page .live-daily thead th{font-size:12px}
  .cloud-page .live-daily small{font-size:10px}

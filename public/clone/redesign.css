@@ -52,7 +52,6 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{position:sticky;top:
 @media(min-width:960px){
   .cloud-page .live-daily{min-width:0}
   .cloud-page .live-daily :is(th,td){padding-inline:8px}
-  .cloud-page .live-daily-snow{min-width:160px}
 }
 @media(max-width:759px){
   .cloud-tomorrow .forecast-tomorrow-card{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px}

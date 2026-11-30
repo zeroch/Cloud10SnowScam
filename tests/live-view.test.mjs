@@ -163,7 +163,7 @@ test('daily temperatures and precipitation charts use their selected display uni
 
   setDisplayUnits({ temperature: 'C' });
   assert.deepEqual(highs(daily()), ['-2', '0', '—']);
-  assert.match(daily(), /High temp<br>°C/);
+  assert.match(daily(), /Temperature<br>°C/);
   assert.equal(metricValue(32, 'temperature'), '0 °C');
   assert.equal(metricValue(-40, 'temperature'), '-40 °C');
   assert.equal(metricValue(.5, 'precip'), '0.50 in');
@@ -174,7 +174,7 @@ test('daily temperatures and precipitation charts use their selected display uni
   assert.equal(metricValue(null, 'snow'), 'Unavailable');
   const fahrenheit = daily();
   assert.deepEqual(highs(fahrenheit), ['28', '32', '—']);
-  assert.match(fahrenheit, /High temp<br>°F/);
+  assert.match(fahrenheit, /Temperature<br>°F/);
   assert.doesNotMatch(fahrenheit, /Liquid precip/);
   const cells = view.precipitation(snapshot, { ...state, precipField: 'precipIn', precipHours: 6, precipPeriod: 'all' });
   assert.match(cells, /0\.762 cm[^>]*data-amount="0\.3">0\.76<\/td>/);

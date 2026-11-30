@@ -365,7 +365,6 @@ export default {
   "Period": "时段",
   "blend · in": "加权值 · 英寸",
   "Temp": "气温",
-  "High temp": "最高气温",
   "Liquid precip": "液态降水",
   "mph": "英里/时",
   "Gust": "阵风",
