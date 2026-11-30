@@ -24,12 +24,22 @@ test('15-day view shows full and partial model coverage without creating snowfal
   assert.match(html, /Days 6–10<\/span>\s*<strong>0<small> in<\/small><\/strong>\s*<small>1 of 5 days available/);
   assert.match(html, /Days 11–15<\/span>\s*<strong>—<\/strong>\s*<small>Forecast unavailable/);
   assert.match(html, /class="mountain-day-amount">0<\/span>/);
+  assert.match(html, /class="mountain-day-label">Today<\/span>/);
   assert.match(html, /4 pm the previous day to 4 pm/);
   assert.match(html, /Daily amounts under 0\.3 in show as zero/);
   assert.match(html, /Five-day totals add the displayed daily amounts/);
   assert.match(html, /class="mountain-day-models">1 model</);
   assert.match(html, /id="fifteen-day-timeline"[^>]*tabindex="0"/);
   assert.doesNotMatch(html, /NaN|undefined/);
+});
+
+test('15-day outlook labels the first date by weekday after 4 pm Pacific', () => {
+  const now = Date.parse('2026-11-04T00:01:00Z'); // Nov 3, 4:01 pm Pacific
+  const html = view.extendedOutlook(data(RESORTS[0]), { now });
+  assert.equal((html.match(/class="mountain-day"/g) || []).length, 15);
+  const [first] = html.match(/<li class="mountain-day"[\s\S]*?<\/li>/);
+  assert.match(first, /aria-label="Nov 4:/);
+  assert.match(first, /class="mountain-day-label">Wed<\/span>/);
 });
 
 test('15-day snowfall colors use current snow levels and a strict eight-inch threshold', () => {

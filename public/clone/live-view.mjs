@@ -1,6 +1,6 @@
 import { displayLanguage, displayUnits, t, modelCountLabel, convertWeather, depthNumber, depthThreshold, depthUnitName, overnightTarget, weatherUnit } from '/lib/i18n.mjs';
 import { RESORT, MORNING_RESORTS, getResort, snowLevelBands, stationUrl } from '/lib/config.mjs';
-import { HOUR, SNOW_OPEN_HOUR, SNOW_CLOSE_HOUR, formatDate, formatTime, localParts, isPacificWeekend } from '/lib/time.mjs';
+import { HOUR, SNOW_OPEN_HOUR, SNOW_CLOSE_HOUR, formatDate, formatTime, localDayStart, localParts, isPacificWeekend } from '/lib/time.mjs';
 import { finite, stationSummary, summarizeSnowLevel } from '/lib/conditions.mjs';
 import {
   COMPARISON_DAYS, METRICS, forecastRange, createSnowfallBlend, SNOW_BLEND, forecastPeriods, forecastBins, intervalTotal,
@@ -117,7 +117,8 @@ export function extendedOutlook(data, state) {
       <small>${escape(detail)}</small>
     </div>`;
   }).join('');
-  const dayMarkup = days.map((day, index) => {
+  const today = localDayStart(state.now);
+  const dayMarkup = days.map(day => {
     const amount = roundedDailySnowfall(day.blendedIn);
     const available = amount !== null;
     let accumulation = 'none';
@@ -127,7 +128,7 @@ export function extendedOutlook(data, state) {
       const level = summarizeSnowLevel(snowLevels, day.start, day.end);
       accumulation = level.complete && level.max < forecastElevation ? 'wet' : 'snow';
     }
-    const label = index === 0 ? t('Today') : formatDate(day.calendarStart, { weekday: 'short', month: undefined, day: undefined });
+    const label = day.calendarStart === today ? t('Today') : formatDate(day.calendarStart, { weekday: 'short', month: undefined, day: undefined });
     const date = formatDate(day.calendarStart, { weekday: undefined });
     const spread = day.count > 1 ? dailySnowRange(day) : '';
     const wetNote = accumulation === 'wet' ? t(', snow level stays below forecast elevation') : '';

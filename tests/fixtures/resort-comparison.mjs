@@ -42,7 +42,7 @@ export function resortComparisonUncertainFixture(now = COMPARISON_NOW) {
   return entries;
 }
 
-export const TIMELINE_NOW = Date.parse('2026-11-28T02:45Z');
+export const TIMELINE_NOW = Date.parse('2026-11-27T22:45Z'); // Nov 27, 2:45 pm Pacific
 
 // Exact sample amounts and conditions from the approved comparison render.
 export function resortTimelineFixture(now = TIMELINE_NOW, overrides = {}) {

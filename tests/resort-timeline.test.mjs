@@ -74,13 +74,16 @@ test('every resort uses matching Pacific dates, including the month rollover and
   assert.equal(result.days[4].calendarStart, Date.parse('2026-12-01T08:00Z'));
   assert.equal(result.days[1].weekend, true);
   assert.equal(result.days[3].weekend, false);
-  const beforeMidnight = Date.parse('2026-11-01T06:30Z');
-  const afterMidnight = beforeMidnight + HOUR;
-  const first = timeline({}, beforeMidnight).days;
+  const close = Date.parse('2026-10-31T23:00Z'); // Oct 31, 4 pm Pacific
+  const first = timeline({}, close - 1).days;
   assert.equal(first[0].calendarStart, Date.parse('2026-10-31T07:00Z'));
   assert.equal(first[1].calendarStart, Date.parse('2026-11-01T07:00Z'));
   assert.equal(first[1].end - first[1].start, 25 * HOUR);
-  assert.equal(timeline({}, afterMidnight).days[0].calendarStart, first[1].calendarStart);
+  const atClose = timeline({}, close);
+  assert.ok(atClose.rows.every(row => row.days[0].calendarStart === first[1].calendarStart));
+  const html = renderComparison(atClose);
+  assert.match(html, /data-timeline-date="\d+" data-weekend title="Sun, Nov 1"/);
+  assert.doesNotMatch(html, /data-timeline-date="\d+" data-weekend title="Sat, Oct 31"/);
 });
 
 test('zero, missing coverage, and stale observations keep separate evidence behind their amounts', () => {

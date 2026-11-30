@@ -1,5 +1,5 @@
 import { t, convertWeather, depthNumber, depthThreshold, displayUnits, overnightTarget, weatherUnit } from './i18n.mjs';
-import { HOUR, localParts, localDayStart, snowfallDayWindow, nightWindow, formatTime } from './time.mjs';
+import { HOUR, localParts, snowfallDayWindow, nightWindow, formatTime } from './time.mjs';
 import { finite, summarizeSnowLevel } from './conditions.mjs';
 import { MODELS, snowLevelBands } from './config.mjs';
 
@@ -124,8 +124,9 @@ function summarizeAvailableDays(days) {
 export function fifteenDayForecast(data, now) {
   const models = data.models || [];
   const blend = createSnowfallBlend(data, now, models);
+  const firstDayOffset = now >= snowfallDayWindow(now).end ? 1 : 0;
   const days = Array.from({ length: 15 }, (_, index) => {
-    const day = snowfallDayWindow(now, index);
+    const day = snowfallDayWindow(now, firstDayOffset + index);
     return { ...day, ...summarizeSnowfall(models, blend, day.start, day.end) };
   });
   // Keep the unrounded totals and coverage for analysis and model comparisons.

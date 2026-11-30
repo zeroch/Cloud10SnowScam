@@ -38,6 +38,7 @@ test('ski-day boundaries count all actual snowfall hours across both Pacific clo
     assert.equal(days[0].calendarStart, time.localDayStart(open));
     assert.equal(days[0].blendedIn, nightHours + 8);
     assert.equal(days[1].start, close);
+    assert.equal(forecast.fifteenDayForecast({ models: [model] }, close).days[0].start, close);
   }
 });
 
@@ -61,12 +62,29 @@ test('short and missing model coverage remains unavailable rather than zero', ()
   assert.equal(old.blocks[2].count, 0);
 });
 
-test('Today keeps its completed ski-day total until Pacific midnight', () => {
-  const now = Date.parse('2026-11-04T07:30:00Z'); // 11:30 pm Pacific
-  const result = forecast.fifteenDayForecast({ models: [makeModel('full', 400)] }, now);
-  assert.equal(result.days[0].median, 0);
-  assert.equal(result.days[0].blendedIn, 0);
-  assert.equal(result.days[0].count, 1);
+test('the outlook moves to the next 15 dates at 4 pm Pacific and regroups their subtotals', () => {
+  const close = Date.parse('2026-11-04T00:00:00Z');
+  const model = makeModel('full', 400, hour => {
+    if (hour === 24) return 10; // Ends at today's close.
+    if (hour === 25) return .32; // The first hour of tomorrow's forecast.
+    if (hour === 6 * 24) return 1.1; // Enters Days 1–5 at the cutoff.
+    return 0;
+  });
+  const outlook = now => forecast.fifteenDayForecast({ models: [model] }, now);
+  const before = outlook(close - 1);
+  assert.equal(before.days[0].calendarStart, MIDNIGHT);
+  assert.equal(forecast.roundedSnowfallBlock(before.blocks[0], before.days).total, 11);
+
+  const { days, blocks } = outlook(close);
+  assert.equal(days.length, 15);
+  assert.equal(days[0].calendarStart, Date.parse('2026-11-04T08:00:00Z'));
+  assert.equal(days[0].start, close);
+  assert.equal(days[0].blendedIn, .32);
+  assert.equal(days[14].calendarStart, Date.parse('2026-11-18T08:00:00Z'));
+  assert.deepEqual(blocks.map(block => block.coveredDays), [5, 5, 5]);
+  assert.deepEqual(blocks.map(block => forecast.roundedSnowfallBlock(block, days).total), [3, 0, 0]);
+  assert.equal(outlook(Date.parse('2026-11-04T07:30:00Z')).days[0].calendarStart, days[0].calendarStart);
+  assert.equal(outlook(Date.parse('2026-11-04T08:30:00Z')).days[0].calendarStart, days[0].calendarStart);
 });
 
 test('a saved snapshot missing the preceding night keeps the available days in the subtotal', () => {
