@@ -122,7 +122,8 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 :is(.hourly-card, .live-daily) [data-level-band="purple"] { --swatch: #8552ae; --band-ink: #633387; --band-fill: #efe5fb; }
 :is(.hourly-card, .live-daily) [data-level-band="green"] { --swatch: #2b8051; --band-ink: #1e5c36; --band-fill: #e0f1e6; }
 .cloud-page .live-daily-level strong{
-  display:inline-block;padding:3px 8px;border-radius:4px;color:var(--band-ink);background:var(--band-fill);font-size:14px;white-space:nowrap
+  display:inline-block;box-sizing:border-box;inline-size:6.5em;padding:3px 8px;border-radius:4px;
+  color:var(--band-ink);background:var(--band-fill);font-size:14px;line-height:1.4;text-align:right;white-space:nowrap
 }
 .cloud-page .live-night-row{background:#f7f8f9}
 .forecast-chart-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px}
