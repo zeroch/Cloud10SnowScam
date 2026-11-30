@@ -457,11 +457,16 @@ function resortSnowfallCard(data, state) {
   const station = MORNING_RESORTS[resortFor(data).id].station;
   const reported = data.morning?.station;
   const estimate = reported?.stid === station.stid ? reported.depthGain24h : null;
-  const available = estimate?.state === 'fresh' && finite(estimate.value) && estimate.value >= 0 &&
-    finite(estimate.observedAt) && estimate.observedAt <= now;
+  const available = finite(estimate?.value);
+  const observedTime = available ? timestamp(estimate.observedAt) : '';
+  let estimatePeriod = '';
+  if (available) {
+    estimatePeriod = estimate.state === 'fresh'
+      ? t('24h estimate · as of {0}', observedTime)
+      : `${t('Stale reading')} · ${observedTime}`;
+  }
   const report = resortSnowfallMetric(t('NWAC snow-board accumulation'), available ? depthNumber(estimate.value) : null,
-    available ? t('24h estimate · as of {0}', timestamp(estimate.observedAt)) : '',
-    available ? '' : t('No recent 24h estimate'));
+    estimatePeriod, available ? '' : t('No recent 24h estimate'));
   const { blendedIn } = remaining.estimate;
   const { min, max, count } = remaining.snow;
   const showRange = count >= 2 && blendedIn >= min && blendedIn <= max;
@@ -470,7 +475,7 @@ function resortSnowfallCard(data, state) {
     : remaining.forecastState === 'stale' ? t('Saved forecast · update overdue') : '';
   const forecast = resortSnowfallMetric(t('Still expected to fall'), forecastAmount,
     snowfallWindow(remaining.start, remaining.end), forecastStatus);
-  const observationSource = available ? `<p class="live-caption">${t('NWAC · {0}', escape(station.name))} · ${escape(timestamp(estimate.observedAt))}</p>` : '';
+  const observationSource = available ? `<p class="live-caption">${t('NWAC · {0}', escape(station.name))} · ${escape(observedTime)}</p>` : '';
   return `<article class="cloud-tomorrow" id="live-overnight" aria-labelledby="night-headline">
     ${mountainHeading(data)}
     <div class="forecast-section-heading"><h2 id="tomorrow-snow-label">${t('Today')}</h2><p>${formatDate(now)}</p></div>

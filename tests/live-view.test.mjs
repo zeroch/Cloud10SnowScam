@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { forecastWindow } from '../src/forecast.mjs';
 import { setDisplayLanguage, setDisplayUnits } from '../src/i18n.mjs';
 import chinese from '../public/clone/zh-CN.mjs';
-import { RESORT } from '../src/config.mjs';
+import { MORNING_RESORTS, RESORT } from '../src/config.mjs';
 import { overnightFixture, EXAMPLE_NOW } from './fixtures/overnight.mjs';
 import { horizonFixture, HORIZON_NOW } from './fixtures/horizon.mjs';
 
@@ -379,7 +379,7 @@ test('resort Today names the opening forecast and anchors the 24-hour estimate t
 test('resort Today leads with reported zero by day and keeps the next opening forecast in Details', () => {
   const now = Date.parse('2026-10-16T18:00Z');
   const snapshot = overnightFixture({ now });
-  snapshot.morning = { station: { stid: '50', snowfall24h: { value: 12, observedAt: now - H, state: 'fresh' },
+  snapshot.morning = { station: { ...MORNING_RESORTS[RESORT.id].station, snowfall24h: { value: 12, observedAt: now - H, state: 'fresh' },
     depthGain24h: { value: 0, observedAt: now - H, state: 'fresh' } } };
   snapshot.models.forEach((model, index) => {
     for (const point of model.points) point.snowIn = point.time === Date.parse('2026-10-16T23:00Z') ? (index === 0 ? 0 : 1)
@@ -397,6 +397,11 @@ test('resort Today leads with reported zero by day and keeps the next opening fo
   assert.match(saved, /Still expected to fall[\s\S]*?Saved forecast · update overdue/);
   snapshot.sources[0].status = 'cached';
   snapshot.morning.station.depthGain24h.state = 'stale';
+  const stale = view.summary(snapshot, current).split('<details id="tomorrow-details"')[0];
+  assert.match(stale, /<h3>NWAC snow-board accumulation<\/h3>\s*<p class="resort-snowfall-value"><strong>0<\/strong> <span>in<\/span><\/p>\s*<p class="resort-snowfall-period">Stale reading · Fri, Oct 16 10:00 AM PT<\/p>/);
+  assert.match(view.morningConditions(snapshot), /NWAC snow-board accumulation<\/span>\s*<strong>0<span> in<\/span><\/strong><small>Stale reading · Fri, Oct 16 10:00 AM PT<\/small>/);
+
+  snapshot.morning.station.depthGain24h = null;
   snapshot.models.forEach(model => model.points.find(point => point.time === now + H).snowIn = null);
   const missing = view.summary(snapshot, current).split('<details id="tomorrow-details"')[0];
   assert.match(missing, /NWAC snow-board accumulation[\s\S]*?No recent 24h estimate/);

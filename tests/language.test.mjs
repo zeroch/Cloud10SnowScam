@@ -66,6 +66,15 @@ test('Chinese resort Today gives the report and remaining forecast separate labe
   assert.match(html, /NWAC 测雪板积雪量[\s\S]*?10\.16[\s\S]*?厘米[\s\S]*?24 小时估算/);
   assert.match(view.morningConditions(data), /NWAC 测雪板积雪量<\/span>\s*<strong>10\.16<span> 厘米<\/span>/);
   assert.match(html.split('<details id="tomorrow-details"')[1], /雪场开放前降雪预报[\s\S]*?0?8:00/);
+
+  data.morning.station.depthGain24h.state = 'stale';
+  const conditions = view.morningConditions(data);
+  const staleTime = conditions.match(/<small>(观测数据已过期 · [^<]+)<\/small>/)?.[1];
+  assert.ok(staleTime);
+  assert.match(staleTime, /0?6:00.*太平洋时间/);
+  const stale = view.summary(data, { now, page: 'stevens' }).split('<details id="tomorrow-details"')[0];
+  assert.match(stale, /<h3>NWAC 测雪板积雪量<\/h3>\s*<p class="resort-snowfall-value"><strong>10\.16<\/strong> <span>厘米<\/span><\/p>/);
+  assert.ok(stale.includes(`<p class="resort-snowfall-period">${staleTime}</p>`));
 });
 
 test('explicit and saved language choices take precedence over browser preferences', () => {
