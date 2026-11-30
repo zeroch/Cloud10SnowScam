@@ -82,7 +82,6 @@ export default {
   "{0} of {1} days available": "有 {0} 天数据，共 {1} 天",
   "Daily amounts under {0} show as zero. Other daily amounts round up. Five-day totals add the displayed daily amounts.": "每日降雪量低于 {0} 时显示为零，其余数值向上取整。五日总量累加每日显示的数值。",
   "Model ranges use models that cover every included day.": "预报范围仅采用覆盖所有计入日期的模型。",
-  "An asterisk marks a subtotal for the available days.": "星号表示小计仅包含有降雪数据的日期。",
   "{0} · overnight {1}": "{0} · 夜间降雪量（{1}）",
   " · {0}": " · {0}",
   " · {0} models forecast at least {1} of liquid precipitation, no snow and above-freezing temperatures during precipitation.": " · {0} 个模型预报液态降水至少 {1}，无降雪，且降水时气温高于冰点。",

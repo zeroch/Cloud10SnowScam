@@ -1,6 +1,6 @@
 import { depthNumber, depthThreshold, depthUnitName, displayLanguage, displayUnits, modelCountLabel, t, weatherUnit } from '/lib/i18n.mjs';
 import { formatDate, formatTime, localParts } from '/lib/time.mjs';
-import { dailySnowRange, MIN_DAILY_SNOWFALL_IN, roundedDailySnowfall, roundedSnowfallBlock, snowRange, snowfallCoverageLabel } from '/lib/forecast.mjs';
+import { dailySnowRange, roundedDailySnowfall, roundedSnowfallBlock, snowRange, snowfallCoverageLabel } from '/lib/forecast.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
 const icon = (name, className = '') => `<img class="${className}" src="/clone/icons/phosphor/${name}.svg" width="20" height="20" alt="">`;
@@ -219,7 +219,6 @@ function timelineDate(days, index) {
 
 function renderTimeline(board, selectedDay) {
   const detail = renderTimelineDetail(board, selectedDay);
-  const hasPartialTotal = board.rows.some(row => row.blocks.some(block => block.blendedIn !== null && block.coveredDays < 5));
   return `<header class="timeline-title">
     <h1 id="comparison-heading">${t('Compare resorts')}</h1>
     ${viewSwitch(true)}
@@ -253,7 +252,6 @@ function renderTimeline(board, selectedDay) {
       </ul>
       <p>${t('Full bar at {0}', depthThreshold(board.maximum))}</p>
       <p class="timeline-window">${t('Each date includes the previous night, from 4 pm the previous day to 4 pm that day, Pacific time.')} ${t('A dash marks incomplete snowfall coverage.')}</p>
-      <p class="timeline-window">${t('Daily amounts under {0} show as zero. Other daily amounts round up. Five-day totals add the displayed daily amounts.', depthThreshold(MIN_DAILY_SNOWFALL_IN))}${hasPartialTotal ? ' ' + t('An asterisk marks a subtotal for the available days.') : ''}</p>
     </div>
   </section>
   <div class="compare-foot timeline-foot">

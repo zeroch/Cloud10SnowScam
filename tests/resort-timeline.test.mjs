@@ -103,7 +103,7 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   const html = renderComparison(timeline(entries));
   assert.match(html, /Days 1–5 · 5 inches · 4 of 5 days available/);
   assert.match(html, /aria-hidden="true">5″\*<\/span>/);
-  assert.match(html, /An asterisk marks a subtotal for the available days/);
+  assert.doesNotMatch(html, /Daily amounts under|An asterisk marks a subtotal/);
   assert.match(html, /Forecast unavailable/);
   assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span aria-hidden="true">—<\/span>/);
   assert.match(html, /Stale/);
