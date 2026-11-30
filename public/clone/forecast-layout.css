@@ -105,14 +105,13 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 .cloud-page .live-daily thead th{font-size:13px;color:#74808b;line-height:1.4;height:50px}
 .cloud-page .live-daily .live-daily-date{padding-top:15px;width:76px;font-size:16px}
 .cloud-page .live-daily .live-daily-date small{font-size:13px}
+.cloud-page .live-daily .live-daily-period{text-align:center}
 .cloud-page .live-daily .live-daily-period small{font-size:11px}
 .cloud-page .live-daily small{font-size:11px;line-height:1.35}
 .cloud-page .live-daily-temperature{font-size:16px;color:#283744}
-.cloud-page .live-daily-snow{min-width:180px;text-align:left;font-variant-numeric:tabular-nums}
-.cloud-page .live-daily thead .live-daily-snow-heading{text-align:left;padding-left:60px}
-.cloud-page .live-snow-cell{border:0;padding:2px 0;display:inline-grid;grid-template-columns:40px auto;column-gap:8px;row-gap:2px;align-items:center;vertical-align:middle}
-.cloud-page .live-snow-cell small{grid-column:2;white-space:nowrap}
-.cloud-page .live-snow-track{flex:none;width:40px;height:10px;background:#dce9ef;border-radius:3px;overflow:hidden}
+.cloud-page .live-daily-snow{--snow-track-width:40px;min-width:180px;font-variant-numeric:tabular-nums}
+.cloud-page .live-snow-cell{border:0;padding:2px 0;display:grid;grid-template-columns:minmax(var(--snow-track-width),1fr) max-content minmax(var(--snow-track-width),1fr);column-gap:8px;align-items:center;text-align:center}
+.cloud-page .live-snow-track{width:var(--snow-track-width);height:10px;background:#dce9ef;border-radius:3px;overflow:hidden}
 .cloud-page .live-daily-snowbar{position:static;width:calc(var(--snow-fraction) * 100%);height:100%;background:#287fba;border-radius:3px}
 .cloud-page .live-snow-cell strong{color:#287fba!important;font-size:16px;white-space:nowrap}
 .cloud-page .live-daily-snow[data-no-snow="true"] .live-snow-cell strong{color:#65717e!important}
@@ -124,7 +123,6 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 .forecast-chart-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px}
 .forecast-chart-toolbar .live-primary-metrics{display:flex;gap:8px;margin:0;flex:1 1 auto}
 .forecast-chart-toolbar .live-primary-metrics button{padding:10px 18px;min-height:44px;flex:1}
-.forecast-chart-toolbar .live-metric-options{margin:0;gap:8px;flex:1 1 220px}
 .forecast-chart-toolbar .live-more-weather{min-width:190px;max-width:none;gap:3px;font-size:12px}
 .forecast-chart-toolbar .live-more-weather select{min-height:44px}
 .cloud-page .live-chart-title{font-size:17px;margin:14px 0 4px}
@@ -201,7 +199,6 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
  .forecast-chart-toolbar{display:block}
  .forecast-chart-toolbar .live-primary-metrics{margin-bottom:8px}
  .forecast-chart-toolbar .live-primary-metrics button{padding:8px 5px;font-size:13px}
- .forecast-chart-toolbar .live-metric-options{display:flex}
  .cloud-page .live-period-grid tbody th{font-size:12px}
  .cloud-page .live-period-grid :is(th,td){font-size:12px;padding:10px 4px}
  .cloud-page .live-inspect-values>div{padding:8px;font-size:12px}
@@ -229,7 +226,6 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 .forecast-card-toolbar .live-primary-metrics{flex:1;min-width:0;max-width:none;flex-wrap:nowrap;overflow-x:auto;padding:2px;scroll-padding-inline:4px}
 .forecast-card-toolbar .live-primary-metrics button{padding-inline:12px;flex:none}
 .forecast-card-toolbar .live-more-weather{min-width:180px}
-.forecast-card-toolbar .live-metric-options{flex:1;align-self:end}
 .forecast-card-toolbar .live-more-weather{font-size:0;gap:0}
 .forecast-card-toolbar .live-more-weather select{font-size:14px}
 .cloud-page .forecast-context>summary{padding:4px 0;min-height:36px}
@@ -252,17 +248,10 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
  .cloud-page .live-daily .live-daily-period{min-width:60px}
  .cloud-page .live-daily .live-daily-period span{font-size:13px}
  .cloud-page .live-daily .live-daily-period small{font-size:10px}
- .cloud-page .live-daily-snow{min-width:160px}
- .cloud-page .live-daily thead .live-daily-snow-heading{padding-left:44px}
- .cloud-page .live-snow-cell{grid-template-columns:28px auto}
- .cloud-page .live-snow-track{width:28px}
+ .cloud-page .live-daily-snow{--snow-track-width:28px;min-width:160px}
  .cloud-page .live-snow-cell strong{font-size:14px}
  .cloud-page .live-daily thead th{font-size:12px}
  .cloud-page .live-daily small{font-size:10px}
-}
-
-@media(min-width:960px){
- .cloud-page .live-daily thead .live-daily-snow-heading{padding-left:56px}
 }
 
 .cloud-page .live-daily-snow[data-snow-available="false"] .live-snow-cell strong{color:#65717e!important;font-weight:400}
@@ -284,6 +273,7 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 }
 
 .forecast-selection-controls .live-model-menu>summary{flex-wrap:wrap;overflow-wrap:anywhere}
+.forecast-selection-controls .live-model-menu[inert]>summary{opacity:.6;cursor:default}
 @media(max-width:759px){
  .forecast-card-toolbar .live-primary-metrics{flex-wrap:nowrap}
  .forecast-card-toolbar .live-primary-metrics button{min-width:min-content}
@@ -297,8 +287,15 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 }
 
 .cloud-tomorrow .forecast-rating-unknown{font-size:12px;color:#63717e;margin-top:4px}
-.forecast-chart-meta{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px;flex-wrap:wrap}
-.cloud-page .forecast-chart-meta :is(.live-caption,.live-source-status){margin:0 0 8px}
+.forecast-chart-meta{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;margin-bottom:8px}
+.forecast-chart-status{display:grid;gap:4px;flex:1 1 320px;min-width:0}
+/* Both source messages size the same slot so switching sources keeps the plot in place. */
+.forecast-chart-sources{display:grid}
+.forecast-chart-sources>*{grid-area:1 / 1;min-width:0}
+.forecast-chart-meta .live-metric-options{margin:0;max-width:100%}
+.forecast-chart-meta .live-horizon{flex-wrap:wrap}
+.forecast-chart-meta [inert]{visibility:hidden}
+.cloud-page .forecast-chart-meta :is(.live-caption,.live-source-status){margin:0}
 .cloud-page .forecast-context{margin:14px 0 0;border-top:1px solid #e5e9ed;padding-top:5px}
 .cloud-page .forecast-context>summary{justify-content:center;font-size:14px;min-height:44px}
 .forecast-snow-timeline{margin:8px 55px 10px 10px}
