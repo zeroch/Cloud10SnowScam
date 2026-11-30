@@ -1,10 +1,11 @@
-import { depthNumber, depthThreshold, depthUnitName, displayLanguage, displayUnits, modelCountLabel, t, weatherUnit } from '/lib/i18n.mjs';
+import { depthNumber, depthThreshold, depthUnitName, displayLanguage, modelCountLabel, t, weatherUnit } from '/lib/i18n.mjs';
 import { formatDate, formatTime, localParts } from '/lib/time.mjs';
 import { dailySnowRange, roundedDailySnowfall, roundedSnowfallBlock, snowRange, snowfallCoverageLabel } from '/lib/forecast.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
 const icon = (name, className = '') => `<img class="${className}" src="/clone/icons/phosphor/${name}.svg" width="20" height="20" alt="">`;
 const morningLabel = time => `${formatDate(time, { month: undefined, day: undefined })} ${formatDate(time, { month: undefined, weekday: undefined })}`;
+const resortElevation = resort => t('{0} ft', resort.elevationFt.toLocaleString('en-US'));
 
 function agreement(row) {
   const n = row.night;
@@ -47,9 +48,9 @@ function resortRow(row) {
   const showRange = n.forecastState === 'current' && n.snow.count >= 2 && (n.agreement.key === 'low' || !n.agreement.key);
   const range = showRange ? t('Model range: {0}', snowRange(n.snow)) : '';
   return `<li><a class="resort-row" id="compare-${resort.id}" href="${escape(row.href)}" data-resort-row="${resort.id}" data-snow-quality="${q.key}" aria-busy="${row.loading}">
-    <div class="resort-identity"><h2>${escape(resort.name)}</h2><p>${t('{0} · {1} ft', escape(t(resort.pointLabel)), resort.elevationFt.toLocaleString('en-US'))}</p></div>
+    <div class="resort-identity"><h2 class="resort-name">${escape(resort.name)}</h2><p class="resort-point">${escape(resortElevation(resort))} · ${escape(t(resort.pointLabel))}</p></div>
     <div class="resort-figure" title="${escape(q.label)}">
-      <strong class="resort-amount" data-snowfall-value="${escape(value)}" aria-label="${escape(amountLabel(n, value, loading))}">${escape(value)}</strong>${!loading && n.estimate.blendedIn !== null ? `<span aria-hidden="true">${weatherUnit('in')}</span>` : ''}
+      <strong class="resort-amount" data-snowfall-value="${escape(value)}" aria-label="${escape(amountLabel(n, value, loading))}">${escape(value)}</strong>${!loading && n.estimate.blendedIn !== null ? `<span class="compare-unit" aria-hidden="true">${weatherUnit('in')}</span>` : ''}
       <span class="compare-sr-only">${escape(q.label)}</span>
     </div>
     <div class="resort-models">
@@ -69,16 +70,10 @@ export function renderComparison(board, selectedDay) {
   const timestamps = board.rows.map(row => row.night.source?.fetchedAt).filter(Number.isFinite);
   const oldest = timestamps.length ? Math.min(...timestamps) : null;
   const freshness = oldest === null ? t('Forecasts are loading or unavailable') : t('Oldest forecast collected {0} {1} PT', formatDate(oldest), formatTime(oldest));
-  return `<header class="compare-title club-landscape">
-    <h1 id="comparison-heading">${t('Compare resorts')}</h1>
-    <p>${t('Overnight snowfall in the Washington Cascades')}</p>
-  </header>
-  <section class="compare-report" aria-labelledby="compare-period">
+  return `<section class="compare-report" aria-labelledby="compare-period">
     <div class="compare-toolbar">
-    <div class="compare-controls">
-    ${viewSwitch(false)}
-    ${days > 1 ? `<nav class="compare-dates" aria-label="${t('Morning to compare')}">${board.nights.map(date => `<button id="compare-date-${date.nightDate}" data-compare-night="${date.nightDate}" aria-label="${formatDate(date.end)}" aria-pressed="${date.nightDate === n.nightDate}">${morningLabel(date.end)}</button>`).join('')}</nav>` : ''}</div>
-    <div class="compare-period-line"><h2 id="compare-period">${formatDate(n.end)} · ${remaining ? t('Left by 6 am') : ending ? t('Final hour') : t('Snow by 6 am')}</h2><p class="compare-window">${remaining ? t('{0}–6 am PT · {1} left', formatTime(n.start, { minute: undefined }).toLowerCase(), depthUnitName()) : t('6 pm–6 am PT · {0}', depthUnitName())}</p></div>
+      <div><h2 id="compare-period">${formatDate(n.end)} · ${remaining ? t('Left by 6 am') : ending ? t('Final hour') : t('Snow by 6 am')}</h2><p class="compare-window">${remaining ? t('{0}–6 am PT · {1} left', formatTime(n.start, { minute: undefined }).toLowerCase(), depthUnitName()) : t('6 pm–6 am PT · {0}', depthUnitName())}</p></div>
+      ${days > 1 ? `<nav class="compare-dates" aria-label="${t('Morning to compare')}">${board.nights.map(date => `<button id="compare-date-${date.nightDate}" data-compare-night="${date.nightDate}" aria-label="${formatDate(date.end)}" aria-pressed="${date.nightDate === n.nightDate}">${morningLabel(date.end)}</button>`).join('')}</nav>` : ''}
     </div>
     ${remaining || ending ? `<p class="compare-notice">${t('Already-fallen snow is unconfirmed.')}</p>` : ''}
     <div class="compare-columns" aria-hidden="true"><span>${t('Mountain')}</span><span>${t('Snowfall')}</span><span>${t('Model agreement')}</span></div>
@@ -96,16 +91,9 @@ export function renderComparison(board, selectedDay) {
   <details id="compare-sources" class="compare-sources"><summary id="compare-sources-button"><span>${t('Sources & updates')}</span>${icon('caret-right-bold','compare-chevron')}</summary><ul>${board.rows.map(({ resort, night, failed }) => `<li><strong>${escape(resort.name)}</strong><span>${night.source?.fetchedAt ? t('{0} {1} {2} PT', night.forecastState === 'stale' ? t('Saved') : t('Collected'), formatDate(night.source.fetchedAt), formatTime(night.source.fetchedAt)) : t('No saved forecast')}${failed ? t(' · refresh failed') : ''}</span></li>`).join('')}</ul><p>${t('Model forecasts from')} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> ${t('(CC BY 4.0); snow levels from')} <a href="https://www.weather.gov/" target="_blank" rel="noreferrer">NWS</a>${t('. Snowfall uses an hourly weighted blend rounded up to whole {0}. Bars use whole-inch increments.', depthUnitName())}</p><p>${t('Collection runs on a schedule. This checks for newer saved forecasts.')}</p><button id="compare-refresh" data-compare-refresh aria-disabled="${board.rows.some(r => r.loading)}">${board.rows.some(r => r.loading) ? t('Checking…') : t('Check saved forecasts')}</button></details></div>`;
 }
 
-function viewSwitch(timeline) {
-  return `<nav class="compare-view-switch" aria-label="${t('Comparison view')}">
-    <button type="button" id="compare-view-today" data-compare-view="am" aria-pressed="${!timeline}">${t('Today')}</button>
-    <button type="button" id="compare-view-overview" data-compare-view="15d" aria-pressed="${timeline}">${t('Overview')}</button>
-  </nav>`;
-}
-
 export const rangeLabel = block => t('Days {0}–{1}', block.firstDay, block.lastDay);
 const timelineUnit = amount => t('{0} {1}', amount, depthUnitName(amount));
-const shortDepth = amount => displayUnits.depth === 'in' ? `${amount}″` : `${amount} ${weatherUnit('in')}`;
+const depthMarkup = amount => `${escape(amount)} <span class="compare-unit">${weatherUnit('in')}</span>`;
 const rangeTime = value => Number.isFinite(value) ? t('{0} {1} PT', formatDate(value), formatTime(value)) : t('Report time unavailable');
 const dayKey = (row, index) => `timeline-day-${row.resort.id}-${index}`;
 
@@ -151,7 +139,7 @@ function timelineObservation(row) {
     reading && t('24h estimate'), reading && rangeTime(observedAt), stale && t('Stale reading')].filter(Boolean).join(' · ');
   return `<div class="timeline-reading" data-observation-state="${reading?.state || 'unavailable'}" title="${escape(title)}">
     <span class="compare-sr-only">${escape(title)}</span>
-    <span aria-hidden="true">${amount === null ? '—' : escape(shortDepth(amount))}</span>
+    <span aria-hidden="true">${amount === null ? '—' : depthMarkup(amount)}</span>
     <small aria-hidden="true">${escape(t(short))}${!stale && compactTime ? ' · ' + escape(compactTime) : ''}</small>
     ${stale ? `<small class="timeline-stale" aria-hidden="true">${escape([compactTime, t('Stale')].filter(Boolean).join(' · '))}</small>` : ''}
   </div>`;
@@ -169,7 +157,6 @@ function timelineResort(row, board, selectedDay) {
   const { resort } = row;
   const status = timelineForecastStatus(row);
   const point = t('{0} · {1} ft', t(resort.pointLabel), resort.elevationFt.toLocaleString('en-US'));
-  const shortName = resort.id === 'crystalmountain' && displayLanguage === 'en' ? 'Crystal Mtn' : resort.name;
   const blocks = row.blocks.map((block, blockIndex) => {
     const { total, modelRange } = roundedSnowfallBlock(block, row.days);
     const available = total !== null;
@@ -188,15 +175,15 @@ function timelineResort(row, board, selectedDay) {
       </button>`;
     }).join('');
     return `<div class="timeline-range" data-timeline-range="${blockIndex + 1}">
-      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${available ? escape(shortDepth(total)) + (coverage ? '*' : '') : '—'}</span></p>
+      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${available ? depthMarkup(total) + (coverage ? '*' : '') : '—'}</span></p>
       <div class="timeline-slots">${days}</div>
     </div>`;
   }).join('');
   return `<li class="timeline-row" aria-label="${escape(resort.name)}" aria-busy="${row.loading}">
     <div class="timeline-pin">
-      <div class="timeline-identity">
-        <a id="timeline-resort-${resort.id}" data-timeline-link href="${escape(row.href)}" aria-label="${escape(resort.name + ' · ' + point)}">${escape(shortName)}</a>
-        <p class="timeline-point" title="${escape(point)}">${escape(t('{0} ft', resort.elevationFt.toLocaleString('en-US')))}</p>
+      <div class="resort-identity">
+        <h2 class="resort-name"><a id="timeline-resort-${resort.id}" data-timeline-link href="${escape(row.href)}" aria-label="${escape(resort.name + ' · ' + point)}">${escape(resort.name)}</a></h2>
+        <p class="resort-point" title="${escape(point)}">${escape(resortElevation(resort))}</p>
       </div>
       ${timelineObservation(row)}
       ${status ? `<p class="timeline-status">${escape(status)}</p>` : ''}
@@ -219,11 +206,7 @@ function timelineDate(days, index) {
 
 function renderTimeline(board, selectedDay) {
   const detail = renderTimelineDetail(board, selectedDay);
-  return `<header class="timeline-title">
-    <h1 id="comparison-heading">${t('Compare resorts')}</h1>
-    ${viewSwitch(true)}
-  </header>
-  <section class="timeline-report" aria-label="${t('15-day snowfall')}">
+  return `<section class="timeline-report" aria-label="${t('15-day snowfall')}">
     <div class="timeline-mobile-heading">
       <span class="timeline-observed-label">${t('Snow board')}</span>
       <p id="timeline-current-range" class="timeline-current-range" aria-live="polite">${rangeLabel(board.blocks[board.stage - 1])}</p>
@@ -248,7 +231,7 @@ function renderTimeline(board, selectedDay) {
         <li data-category="rain">${t('Rain')}</li>
         <li data-category="wet">${t('Wet')}</li>
         <li data-category="good">${t('Good')}</li>
-        <li data-category="heavy">&gt;${escape(shortDepth(depthNumber(board.heavy)))}</li>
+        <li data-category="heavy">&gt;${depthMarkup(depthNumber(board.heavy))}</li>
       </ul>
       <p>${t('Full bar at {0}', depthThreshold(board.maximum))}</p>
       <p class="timeline-window">${t('Each date includes the previous night, from 4 pm the previous day to 4 pm that day, Pacific time.')} ${t('A dash marks incomplete snowfall coverage.')}</p>

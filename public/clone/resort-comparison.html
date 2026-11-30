@@ -33,11 +33,14 @@
     </nav>
   </header>
   <main id="live-overnight" tabindex="-1">
+    <header class="compare-title club-landscape">
+      <h1 id="comparison-heading">Compare resorts</h1>
+      <nav class="compare-view-switch" aria-label="Comparison view">
+        <button type="button" id="compare-view-today" data-compare-view="am" aria-controls="resort-comparison" aria-pressed="true">Today</button>
+        <button type="button" id="compare-view-overview" data-compare-view="15d" aria-controls="resort-comparison" aria-pressed="false">Overview</button>
+      </nav>
+    </header>
     <div id="resort-comparison">
-      <header class="compare-title club-landscape">
-        <h1>Compare resorts</h1>
-        <p>Overnight snowfall in the Washington Cascades</p>
-      </header>
       <p role="status">Loading forecasts…</p>
     </div>
     <noscript>Enable JavaScript to compare the latest forecasts.</noscript>
