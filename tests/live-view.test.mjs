@@ -539,6 +539,42 @@ test('daily snowfall presents the full-period range without model counts in the 
   assert.match(cell(['0', '2']), /<strong>0–4 cm<\/strong>/);
 });
 
+test('daily snowfall uses snow-type squares and keeps dry and missing periods unmarked', ctx => {
+  ctx.after(() => setDisplayLanguage('en'));
+  const snapshot = data(), end = now + 16 * H;
+  const options = { ...state, start: now, end };
+  function render(level, inches, liquid) {
+    snapshot.snowLevels = [{ start: now, end, feet: level }];
+    for (const point of snapshot.models[0].points) {
+      point.snowIn = inches === null ? null : inches / 16;
+      point.precipIn = liquid / 16;
+    }
+    return view.daily(snapshot, options);
+  }
+  const cell = html => html.match(/<td class="live-daily-snow"[\s\S]*?<\/td>/)[0];
+  for (const [level, inches, liquid, type, label] of [
+    [5600, 0, 0.4, 'rain', 'Rain'],
+    [4500, 2, 0.4, 'wet', 'Wet snow'],
+    [5500, 9, 0.4, 'wet', 'Wet snow'],
+    [4400, 8, 0.4, 'snow', 'Snow'],
+    [4400, 8.1, 0.4, 'super', 'Super snow'],
+  ]) {
+    const html = render(level, inches, liquid);
+    assert.match(cell(html), new RegExp(`data-snow-type="${type}"[^>]*aria-label="${label}"`));
+    assert.doesNotMatch(cell(html), /live-snow-track|live-daily-snowbar/);
+  }
+  assert.doesNotMatch(cell(render(5600, 0, 0)), /data-snow-type/);
+  assert.doesNotMatch(cell(render(null, 2, 0.4)), /data-snow-type/);
+  const missing = cell(render(4400, null, 0.4));
+  assert.match(missing, /Unavailable/);
+  assert.doesNotMatch(missing, /data-snow-type/);
+
+  setDisplayLanguage('zh-CN', chinese);
+  const html = render(4400, 9, 0.4);
+  assert.match(cell(html), /aria-label="强降雪"/);
+  assert.match(html, /class="live-snow-type-key"/);
+});
+
 const dailyLevelCells = html => html.match(/<td class="live-daily-level"[\s\S]*?<\/td>/g) ?? [];
 
 test('daily snow level shows one color-coded median for the hours with data', () => {
