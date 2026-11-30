@@ -23,6 +23,7 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{background:var(--clu
 .mountain-readings .mountain-reading-wide{grid-column:1/-1;border-bottom:1px solid var(--club-rule);padding-bottom:8px}
 .mountain-readings>div:last-child{border-inline-start:1px solid var(--club-rule);padding-inline-start:14px}
 .mountain-readings div>span{font-size:12px;color:var(--club-secondary)}
+.mountain-readings .mountain-reading-wide>span{font-weight:700}
 .mountain-readings strong{font-size:24px;line-height:1.15;letter-spacing:-.7px;overflow-wrap:anywhere}
 .mountain-readings strong span{font-size:14px;font-weight:600;letter-spacing:0}
 .mountain-readings small{font-size:12px;line-height:1.4;color:var(--club-secondary)}

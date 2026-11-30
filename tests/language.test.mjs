@@ -45,10 +45,10 @@ test('Chinese station readings use the selected units and preserve zero and unav
   const station = { ...MORNING_RESORTS[resort.id].station, snowfall24h: reading(12), depth: reading(4), depthGain24h: reading(1), temperature: reading(14) };
   const render = () => view.morningConditions({ resort, sources: [], morning: { station } });
   assert.match(render(), /<strong>10\.2<span> 厘米<\/span>/);
-  assert.match(render(), /NWAC 测雪板积雪量<\/span><strong>2\.54<span> 厘米<\/span><\/strong><small>24 小时估算/);
+  assert.match(render(), /24 小时积雪量<\/span><strong>2\.54<span> 厘米<\/span><\/strong><small>24 小时估算/);
   assert.match(render(), /<strong>-10<span> °C<\/span>/);
   station.depthGain24h = reading(0);
-  assert.match(render(), /NWAC 测雪板积雪量<\/span><strong>0<span> 厘米<\/span>/);
+  assert.match(render(), /24 小时积雪量<\/span><strong>0<span> 厘米<\/span>/);
   station.temperature = null;
   assert.match(render(), /气温<\/span><strong>暂无数据<\/strong>/);
 });
@@ -63,9 +63,18 @@ test('Chinese resort Today gives the report and remaining forecast separate labe
     depthGain24h: { value: 4, observedAt: now, state: 'fresh' } } };
   const html = view.summary(data, { now, page: 'stevens' });
   assert.match(html, /预计还将降雪[\s\S]*?厘米[\s\S]*?0?6:00–0?8:00/);
-  assert.match(html, /NWAC 测雪板积雪量[\s\S]*?10\.16[\s\S]*?厘米[\s\S]*?24 小时估算/);
-  assert.match(view.morningConditions(data), /NWAC 测雪板积雪量<\/span>\s*<strong>10\.16<span> 厘米<\/span>/);
+  assert.match(html, /<h3><strong>24 小时积雪量<\/strong><\/h3>[\s\S]*?10\.16[\s\S]*?厘米[\s\S]*?24 小时估算/);
+  assert.match(view.morningConditions(data), /24 小时积雪量<\/span>\s*<strong>10\.16<span> 厘米<\/span>/);
   assert.match(html.split('<details id="tomorrow-details"')[1], /雪场开放前降雪预报[\s\S]*?0?8:00/);
+
+  data.morning.station.depthGain24h.state = 'stale';
+  const conditions = view.morningConditions(data);
+  const staleTime = conditions.match(/<small>(观测数据已过期 · [^<]+)<\/small>/)?.[1];
+  assert.ok(staleTime);
+  assert.match(staleTime, /0?6:00.*太平洋时间/);
+  const stale = view.summary(data, { now, page: 'stevens' }).split('<details id="tomorrow-details"')[0];
+  assert.match(stale, /<h3><strong>24 小时积雪量<\/strong><\/h3>\s*<p class="resort-snowfall-value"><strong>10\.16<\/strong> <span>厘米<\/span><\/p>/);
+  assert.ok(stale.includes(`<p class="resort-snowfall-period">${staleTime}</p>`));
 });
 
 test('explicit and saved language choices take precedence over browser preferences', () => {
@@ -120,7 +129,7 @@ test('Chinese conditions distinguish estimated, stale and absent readings and re
     depthGain24h: { value: 0, observedAt, state: 'fresh' }, depth: { value: 5, observedAt, state: 'stale' } },
     road: { condition: 'Chains advised <test>', directions: [{ direction: 'Eastbound', message: 'Official advisory' }] } } };
   const html = view.morningConditions(data);
-  for (const text of ['山区天气与路况', 'NWAC 测雪板积雪量', '24 小时估算', '观测数据已过期', '暂无近期读数', '东行']) assert.ok(html.includes(text));
+  for (const text of ['山区天气与路况', '24 小时积雪量', '24 小时估算', '观测数据已过期', '暂无近期读数', '东行']) assert.ok(html.includes(text));
   assert.match(html, /lang="en">Chains advised &lt;test&gt;/);
 });
 

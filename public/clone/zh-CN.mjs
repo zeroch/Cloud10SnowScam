@@ -230,6 +230,7 @@ export default {
   "NWAC · {0} ft": "NWAC · 海拔 {0} 英尺",
   "Snow board": "测雪板",
   "NWAC snow-board accumulation": "NWAC 测雪板积雪量",
+  "24H Snow": "24 小时积雪量",
   "24h estimate": "24 小时估算",
   "24h estimate · as of {0}": "24 小时估算 · 截至 {0}",
   "No recent 24h estimate": "暂无近期 24 小时估算",
