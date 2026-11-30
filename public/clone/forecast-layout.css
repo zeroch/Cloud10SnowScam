@@ -116,13 +116,15 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 .cloud-page .live-snow-cell strong{color:#287fba!important;font-size:16px;white-space:nowrap}
 .cloud-page .live-daily-snow[data-no-snow="true"] .live-snow-cell strong{color:#65717e!important}
 .cloud-page .live-daily-snow[data-snow-available="false"] .live-snow-track{background:transparent;border:1px dashed #91a8b4}
-.cloud-page .live-daily-level,.cloud-page .live-daily thead .live-daily-level-heading{text-align:left}
+/* Let the snow-level readings set their shared column width. */
+.cloud-page .live-daily-level,.cloud-page .live-daily thead .live-daily-level-heading{width:1%;text-align:left}
+.cloud-page .live-daily thead .live-daily-level-heading{white-space:normal}
 .cloud-page .live-daily-level{font-variant-numeric:tabular-nums}
 :is(.hourly-card, .live-daily) [data-level-band="blue"] { --swatch: #3476b2; --band-ink: #164c7d; --band-fill: #dfedfe; }
 :is(.hourly-card, .live-daily) [data-level-band="purple"] { --swatch: #8552ae; --band-ink: #633387; --band-fill: #efe5fb; }
 :is(.hourly-card, .live-daily) [data-level-band="green"] { --swatch: #2b8051; --band-ink: #1e5c36; --band-fill: #e0f1e6; }
 .cloud-page .live-daily-level strong{
-  display:inline-block;box-sizing:border-box;inline-size:6.5em;padding:3px 8px;border-radius:4px;
+  display:block;padding:3px 8px;border-radius:4px;
   color:var(--band-ink);background:var(--band-fill);font-size:14px;line-height:1.4;text-align:right;white-space:nowrap
 }
 .cloud-page .live-night-row{background:#f7f8f9}
