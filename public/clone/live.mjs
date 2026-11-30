@@ -1,6 +1,6 @@
 import { updateLanguageLinks } from './language-control.mjs';
 import { t } from '/lib/i18n.mjs';
-import { forecastWindow, comparisonSeries, METRICS } from '/lib/forecast.mjs';
+import { COMPARISON_DAYS, forecastWindow, comparisonSeries, METRICS } from '/lib/forecast.mjs';
 import { ageSnapshot } from '/lib/display.mjs';
 import { createDashboardClient } from '/lib/dashboard-client.mjs';
 import { RESORT, getResort } from '/lib/config.mjs';
@@ -23,7 +23,7 @@ const readHorizon = () => {
 };
 const readComparisonDays = () => {
   const value = Number(new URL(location.href).searchParams.get('days'));
-  return [1,3,5].includes(value) ? value : null;
+  return COMPARISON_DAYS.includes(value) ? value : null;
 };
 function redirectRetiredForecastAnchor() {
   const url = new URL(location.href);
@@ -36,7 +36,7 @@ function redirectRetiredForecastAnchor() {
 }
 
 redirectRetiredForecastAnchor();
-const state = { page: document.body.dataset.page, horizon: readHorizon(), nightChoice: readNightChoice(), days: readComparisonDays() || readHorizon() || ([1, 3, 5].includes(saved.days) ? saved.days : 3), metric: METRICS[saved.metric] ? saved.metric : 'snow', ids: [], excluded: Array.isArray(saved.excluded) ? saved.excluded : [], precipHours: saved.precipHours === 3 ? 3 : 6, precipField: saved.precipField === 'precipIn' ? 'precipIn' : 'snowIn', precipTotals: saved.precipTotals === true, precipPeriod: 'all', section: 'live-daily', index: 0, snapshot: null, loading: false, failure: false };
+const state = { page: document.body.dataset.page, horizon: readHorizon(), nightChoice: readNightChoice(), days: readComparisonDays() || readHorizon() || (COMPARISON_DAYS.includes(saved.days) ? saved.days : 3), metric: METRICS[saved.metric] ? saved.metric : 'snow', ids: [], excluded: Array.isArray(saved.excluded) ? saved.excluded : [], precipHours: saved.precipHours === 3 ? 3 : 6, precipField: saved.precipField === 'precipIn' ? 'precipIn' : 'snowIn', precipTotals: saved.precipTotals === true, precipPeriod: 'all', section: 'live-daily', index: 0, snapshot: null, loading: false, failure: false };
 document.body.dataset.forecastView = state.page !== 'stevens' && state.horizon ? String(state.horizon) : 'tomorrow';
 let active = false, chart, setCrosshair, resizeTimer, initialSectionOpened = false;
 const hourlyPosition = { open: true, time: null };

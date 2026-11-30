@@ -15,8 +15,10 @@ export const METRICS = {
   level: { label: 'Snow Level', unit: 'ft', note: 'NWS rain/snow transition, a separate forecast reference' },
 };
 
+export const COMPARISON_DAYS = Object.freeze([1, 3, 5, 15]);
+
 export function forecastWindow(now, days) {
-  if (![1, 3, 5].includes(days)) throw new Error('Unsupported forecast horizon');
+  if (!COMPARISON_DAYS.includes(days)) throw new Error('Unsupported forecast horizon');
   const start = Math.ceil(now / HOUR) * HOUR;
   return { start, end: start + days * 24 * HOUR, hours: days * 24 };
 }
@@ -131,7 +133,9 @@ export function comparisonSeries(data, ids, metric, start, end) {
         if (broken) return null;
         sum += value; return Number(sum.toPrecision(15));
       }
-      if (spec.mode === 'interval') return index < spec.hours ? null : intervalTotal(model.points, time - spec.hours * HOUR, time, spec.field).total;
+      if (spec.mode === 'interval') {
+        return index < spec.hours ? null : totalForHours(time - spec.hours * HOUR, time, t => points.get(t)?.[spec.field]).total;
+      }
       return finite(value) ? value : null;
     });
     return { id: model.id, label: model.label, color: model.color, values };
@@ -139,13 +143,16 @@ export function comparisonSeries(data, ids, metric, start, end) {
 }
 
 export function forecastPeriods(start, end) {
+  if (!finite(start) || !finite(end) || end <= start) return [];
   const periods = [];
-  for (let offset = -1; offset <= 7; offset++) {
-    const night = nightWindow(start, offset), previous = nightWindow(start, offset - 1);
-    for (const [kind, from, to] of [['Day', previous.end, night.start], ['Night', night.start, night.end]]) {
+  let previous = nightWindow(start, -1);
+  for (let offset = 0; previous.start < end; offset++) {
+    const night = nightWindow(start, offset);
+    for (const [kind, from, to] of [['Night', previous.start, previous.end], ['Day', previous.end, night.start]]) {
       if (to <= start || from >= end) continue;
       periods.push({ kind, start: Math.max(start, from), end: Math.min(end, to), originalStart: from, originalEnd: to, partial: from < start || to > end });
     }
+    previous = night;
   }
   return periods;
 }

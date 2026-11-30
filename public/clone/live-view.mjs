@@ -1,9 +1,9 @@
-import { displayLanguage, t, modelCountLabel, convertWeather, depthNumber, depthThreshold, depthUnitName, overnightTarget, weatherUnit } from '/lib/i18n.mjs';
+import { displayLanguage, displayUnits, t, modelCountLabel, convertWeather, depthNumber, depthThreshold, depthUnitName, overnightTarget, weatherUnit } from '/lib/i18n.mjs';
 import { RESORT, MORNING_RESORTS, getResort, snowLevelBands, stationUrl } from '/lib/config.mjs';
 import { HOUR, formatDate, formatTime, localParts, isPacificWeekend } from '/lib/time.mjs';
 import { finite, stationSummary, summarizeSnowLevel } from '/lib/conditions.mjs';
 import {
-  METRICS, forecastRange, createSnowfallBlend, SNOW_BLEND, forecastPeriods, forecastBins, intervalTotal,
+  COMPARISON_DAYS, METRICS, forecastRange, createSnowfallBlend, SNOW_BLEND, forecastPeriods, forecastBins, intervalTotal,
   tomorrowForecast, resortSnowfallForecast, horizonForecast, fifteenDayForecast,
   personalSnowQuality, snowAmount, snowRange, comparisonSeries,
 } from '/lib/forecast.mjs';
@@ -31,7 +31,8 @@ const resortPath = data => `/location/${resortFor(data).id}/snow-summary`;
 const reportLink = (data, className) => `<a class="${className}" href="${escape(resortFor(data).reportUrl)}" target="_blank" rel="noreferrer">${t('Check {0} · external report', escape(t(resortFor(data).reportLabel)))}</a>`;
 
 export function controls(prefix, data, state, metrics = false) {
-  return `<div class="forecast-card-toolbar">${comparisonControls(data, state, prefix)}${metrics ? metricControls(state) : ''}</div>`;
+  const modelsInactive = metrics && state.metric === 'level';
+  return `<div class="forecast-card-toolbar">${comparisonControls(data, state, prefix, modelsInactive)}${metrics ? metricControls(state) : ''}</div>`;
 }
 
 // Stable dash patterns let the same model remain identifiable after filtering.
@@ -44,13 +45,13 @@ export function lineKey(model) {
 }
 
 function durationControl(prefix, state) {
-  return `<label class="forecast-duration" for="${prefix}-days"><span class="cloud-sr-only">${t('Comparison duration')}</span><select id="${prefix}-days" data-comparison-days>${[1,3,5].map(days => `<option value="${days}" ${state.days === days ? 'selected' : ''}>${t(days === 1 ? '{0} Day' : '{0} Days', days)}</option>`).join('')}</select></label>`;
+  return `<label class="forecast-duration" for="${prefix}-days"><span class="cloud-sr-only">${t('Comparison duration')}</span><select id="${prefix}-days" data-comparison-days>${COMPARISON_DAYS.map(days => `<option value="${days}" ${state.days === days ? 'selected' : ''}>${t(days === 1 ? '{0} Day' : '{0} Days', days)}</option>`).join('')}</select></label>`;
 }
 
-export function comparisonControls(data, state, prefix = 'compare') {
+export function comparisonControls(data, state, prefix = 'compare', modelsInactive = false) {
   const models = selectedModels(data, state);
   const label = models.length === data.models.length && models.length ? t('All models') : models.length === 1 ? models[0].label : t('{0} models', models.length);
-  return `<div class="forecast-selection-controls"><details id="${prefix}-models" class="live-model-menu live-preserve-details"><summary id="${prefix}-models-button">${escape(label)} <span class="forecast-run-label">${t('· latest')}</span>${forecastIcon('chevron')}</summary><div class="live-model-panel">
+  return `<div class="forecast-selection-controls"><details id="${prefix}-models" class="live-model-menu${modelsInactive ? '' : ' live-preserve-details'}"${modelsInactive ? ' inert' : ''}><summary id="${prefix}-models-button">${escape(label)} <span class="forecast-run-label">${t('· latest')}</span>${forecastIcon('chevron')}</summary><div class="live-model-panel">
   <p>${t('Filters apply to all detailed comparisons. Snow Summary always uses all models. NWS snow level is separate.')}</p>
   <button id="${prefix}-all" data-live-all class="cloud-secondary">${t('Select all models')}</button>
   <div class="live-model-toggles" role="group" aria-label="${t('Models to compare')}">${data.models.map(m=>`<label for="${prefix}-toggle-${m.id}"><input id="${prefix}-toggle-${m.id}" type="checkbox" data-live-toggle="${m.id}" ${state.ids.includes(m.id) ? 'checked' : ''}>${lineKey(m)}<span>${escape(m.label)}<small>${escape(t(m.description))}</small></span></label>`).join('')}</div>
@@ -58,13 +59,12 @@ export function comparisonControls(data, state, prefix = 'compare') {
 }
 
 function metricControls(state) {
-  const precipitation = ['precip','precip3','precip6'].includes(state.metric);
+  const precipitation = METRICS[state.metric].field === 'precipIn';
   return `<div class="forecast-chart-toolbar"><div class="live-primary-metrics" data-live-scroll="chart-variables" role="group" aria-label="${t('Forecast variables, scroll for more')}">${[
     ['snow',t('Total snowfall'),state.metric === 'snow'], ['level',t('Snow level'),state.metric === 'level'],
     ['precip',t('Precipitation'),precipitation],
     ...[['temperature',t('Temperature')],['wind',t('Wind')],['gust',t('Gusts')],['cloud',t('Cloud cover')]].map(([id,label]) => [id,label,state.metric === id]),
-  ].map(([id,label,selected])=>`<button id="metric-${id}" data-live-metric="${id === 'precip' && precipitation ? state.metric : id}" aria-pressed="${selected}">${label}</button>`).join('')}</div>
-  ${precipitation ? `<div class="live-metric-options"><div class="live-horizon" role="group" aria-label="${t('Chart precipitation interval')}">${[['precip',t('Total')],['precip3',t('3 hours')],['precip6',t('6 hours')]].map(([id,label])=>`<button id="chart-${id}" data-live-metric="${id}" aria-pressed="${state.metric===id}">${label}</button>`).join('')}</div></div>` : ''}</div>`;
+  ].map(([id,label,selected])=>`<button id="metric-${id}" data-live-metric="${id === 'precip' && precipitation ? state.metric : id}" aria-pressed="${selected}">${label}</button>`).join('')}</div></div>`;
 }
 
 export function windowCaption(state, data) {
@@ -77,9 +77,10 @@ export function forecastStatus(data) {
   return `<p class="live-source-status ${usable ? '' : 'live-warning'}"><span class="live-dot ${usable ? '' : 'live-dot-warning'}"></span>${usable ? t('Latest available forecasts') : source?.fetchedAt ? t('Stale forecast · last saved values') : t('Forecast unavailable')}${source?.fetchedAt ? t(' · retrieved {0}', timestamp(source.fetchedAt)) : ''}</p>`;
 }
 
-function snowLevelStatus(data) {
+function snowLevelStatus(data, compact = false) {
   const source = data.sources?.find(s => s.id === 'nws');
-  return `<p class="live-caption ${sourceUsable(data, 'nws') ? '' : 'live-warning'}">${t('NWS snow level · {0}{1}. Separate from model snowfall and freezing level.', t(sourceState(data, 'nws')), source?.fetchedAt ? t(' · retrieved {0}', timestamp(source.fetchedAt)) : '')}</p>`;
+  const message = compact ? 'NWS snow level · {0}{1}' : 'NWS snow level · {0}{1}. Separate from model snowfall and freezing level.';
+  return `<p class="live-caption ${sourceUsable(data, 'nws') ? '' : 'live-warning'}">${t(message, t(sourceState(data, 'nws')), source?.fetchedAt ? t(' · retrieved {0}', timestamp(source.fetchedAt)) : '')}</p>`;
 }
 
 function periodRange(models, start, end, field) {
@@ -322,15 +323,19 @@ export function daily(data, state) {
   });
   const maximum = Math.max(1, ...rows.map(p => p.blendedIn ?? 0));
   const dates = [...new Set(rows.map(p => p.date))];
-  const weatherValue = (p, field, unit = '') => rangeText(periodRange(models, p.start, p.end, field), unit, 0, false);
-  const desktop = `<table class="live-table live-daily"><caption class="cloud-sr-only">${t('Day and night forecasts at {0}, Pacific time', escape(resortFor(data).name))}</caption><thead><tr><th scope="col">${t('Date')}</th><th scope="col">${t('Period')}</th><th scope="col" class="live-daily-snow-heading">${t('Snowfall')}<br>${t('blend · {0}', weatherUnit('in'))}</th><th scope="col" class="live-daily-level-heading">${t('Snow level')}<br>${t('vs {0} ft · NWS', resortFor(data).elevationFt.toLocaleString('en-US'))}</th><th scope="col">${t('Temp')}<br>${weatherUnit('°F')}</th><th scope="col">${t('Liquid precip')}<br>${weatherUnit('in')}</th><th scope="col">${t('Wind')}<br>${t('mph')}</th><th scope="col">${t('Gust')}<br>${t('mph')}</th><th scope="col">${t('Cloud')}<br>%</th></tr></thead>${dates.map(date => `<tbody>${rows.filter(p => p.date === date).map((p, i, group) => {
+  const weatherValue = (p, field) => rangeText(periodRange(models, p.start, p.end, field), '', 0, false);
+  const desktop = `<table class="live-table live-daily"><caption class="cloud-sr-only">${t('Day and night forecasts at {0}, Pacific time', escape(resortFor(data).name))}</caption><thead><tr><th scope="col">${t('Date')}</th><th scope="col">${t('Period')}</th><th scope="col" class="live-daily-snow-heading">${t('Snowfall range')}</th><th scope="col" class="live-daily-level-heading">${t('Snow level')}<br>${t('vs {0} ft · NWS', resortFor(data).elevationFt.toLocaleString('en-US'))}</th><th scope="col">${t('High temp')}<br>${weatherUnit('°F')}</th><th scope="col">${t('Liquid precip')}<br>${weatherUnit('in')}</th><th scope="col">${t('Wind')}<br>${t('mph')}</th><th scope="col">${t('Gust')}<br>${t('mph')}</th><th scope="col">${t('Cloud')}<br>%</th></tr></thead>${dates.map(date => `<tbody>${rows.filter(p => p.date === date).map((p, i, group) => {
     const level = levelForPeriod(data,p), elapsed = (p.end-p.start)/HOUR;
+    const highTemperatureF = periodRange(models, p.start, p.end, 'temperatureF')?.max;
+    const highTemperature = amount(convertWeather(highTemperatureF, '°F'), 0);
     const periodTime = `${formatTime(p.start, { minute: undefined })}–${formatTime(p.end, { minute: undefined })}`;
-    const rangeLabel = p.snow.count ? t('Full-period model range {0}', snowRange(p.snow)) : t('No full-period model totals');
-    const snowLabel = t('{0} · {1}/{2} models contributed · {3}', p.blendedIn === null ? t('Unavailable') : t('Blended snowfall {0}', t('{0} {1}', snowAmount(p.blendedIn), weatherUnit('in'))), p.snow.contributingCount, models.length, rangeLabel);
-    const modelCount = p.snow.count < models.length ? t('{0}/{1} models cover period', p.snow.count, models.length) : modelCountLabel(p.snow.count);
-    const snowDetail = p.snow.count > 1 ? t('Range: {0} · {1}', snowRange(p.snow, false), modelCount) : p.snow.contributingCount ? modelCount : t('No model data');
-    return `<tr class="${p.kind === 'Night' ? 'live-night-row' : ''}">${i === 0 ? `<th class="live-daily-date" scope="rowgroup" rowspan="${group.length}">${formatDate(p.originalStart, { month: undefined, day: undefined })}<small>${formatDate(p.originalStart, { weekday: undefined })}</small></th>` : ''}<th class="live-daily-period" scope="row" title="${t('{0} · {1} Pacific', t(p.kind), periodTime)}"><span>${t(p.kind)}</span><small class="${p.partial || elapsed !== 12 ? '' : 'cloud-sr-only'}">${periodTime}</small>${p.partial || elapsed !== 12 ? `<small class="live-partial">${elapsed} ${t(elapsed===1?'hour':'hours')}${p.partial ? t(' · partial') : t(' · DST')}</small>` : ''}</th><td class="live-daily-snow" data-no-snow="${p.blendedIn === 0}" data-snow-available="${p.blendedIn !== null}" title="${escape(snowLabel)}"><div class="live-snow-cell"><span class="live-snow-track" aria-hidden="true"><span class="live-daily-snowbar" style="--snow-fraction:${p.blendedIn === null ? 0 : p.blendedIn / maximum}"></span></span><strong>${p.blendedIn === null ? `—<span class="cloud-sr-only">${t('Unavailable')}</span>` : escape(snowAmount(p.blendedIn))}</strong><small>${escape(snowDetail)}</small></div></td><td class="live-daily-level"><strong>${escape(level.value)}</strong><small>${escape(level.note)}</small></td><td class="live-daily-temperature">${weatherValue(p,'temperatureF','°F')}</td><td>${rangeText(p.liquid,'in',2,false)}</td><td>${weatherValue(p,'windMph','')}</td><td>${weatherValue(p,'gustMph','')}</td><td>${weatherValue(p,'cloudPct','')}</td></tr>`;
+    const hasRange = p.snow.count > 0;
+    const snowfall = displayUnits.depth === 'in' ? snowRange(p.snow, false) + '″' : snowRange(p.snow);
+    const snowfallCell = `<td class="live-daily-snow" data-no-snow="${p.snow.max === 0}" data-snow-available="${hasRange}">
+      <div class="live-snow-cell"><span class="live-snow-track" aria-hidden="true"><span class="live-daily-snowbar" style="--snow-fraction:${(p.blendedIn ?? 0) / maximum}"></span></span>
+      <strong>${hasRange ? escape(snowfall) : `<span aria-hidden="true">—</span><span class="cloud-sr-only">${t('Unavailable')}</span>`}</strong></div>
+    </td>`;
+    return `<tr class="${p.kind === 'Night' ? 'live-night-row' : ''}">${i === 0 ? `<th class="live-daily-date" scope="rowgroup" rowspan="${group.length}">${formatDate(p.originalStart, { month: undefined, day: undefined })}<small>${formatDate(p.originalStart, { weekday: undefined })}</small></th>` : ''}<th class="live-daily-period" scope="row" title="${t('{0} · {1} Pacific', t(p.kind), periodTime)}"><span>${t(p.kind)}</span><small class="${p.partial || elapsed !== 12 ? '' : 'cloud-sr-only'}">${periodTime}</small>${p.partial || elapsed !== 12 ? `<small class="live-partial">${elapsed} ${t(elapsed===1?'hour':'hours')}${p.partial ? t(' · partial') : t(' · DST')}</small>` : ''}</th>${snowfallCell}<td class="live-daily-level"><strong>${escape(level.value)}</strong><small>${escape(level.note)}</small></td><td class="live-daily-temperature">${highTemperature}</td><td>${rangeText(p.liquid,'in',2,false)}</td><td>${weatherValue(p,'windMph')}</td><td>${weatherValue(p,'gustMph')}</td><td>${weatherValue(p,'cloudPct')}</td></tr>`;
   }).join('')}</tbody>`).join('')}</table>`;
   return `${controls('daily',data,state)}${forecastStatus(data)}${sourceUsable(data,'nws') ? '' : snowLevelStatus(data)}${models.length ? '' : `<p class="live-empty">${t('No models selected. Choose models using the filter above; NWS snow level remains available.')}</p>`}<p class="forecast-table-hint">${t('Scroll horizontally to see all forecast fields.')}</p><div class="live-daily-desktop live-table-scroll" data-live-scroll="daily" tabindex="0" aria-label="${t('Full day and night forecast table, scroll horizontally')}">${desktop}</div><details id="daily-context" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary>${windowCaption(state, data)}<p class="live-caption">${t('Day 6 am–6 pm · Night 6 pm–6 am Pacific. Bars show blended snowfall from the selected models. Ranges compare individual models with full-period coverage.')}</p><p class="live-caption">${snowBlendMethod()}</p><p class="live-caption">${t('NWS snow level is compared with the {0} forecast point ({1} ft), not the resort base or observed snow conditions.', escape(t(resortFor(data).pointLabel)), resortFor(data).elevationFt.toLocaleString('en-US'))}</p><p class="live-caption">${t('Partial periods show only the labeled hours. Missing snowfall stays unavailable; it never becomes zero.')}</p>${sourceUsable(data,'nws') ? snowLevelStatus(data) : ''}</details>`;
 }
@@ -350,14 +355,31 @@ export function snowTimeline(data, state) {
   return `<figure class="forecast-snow-timeline"><figcaption><strong>${t('Day / night snowfall')}</strong><span>${t('{0} · weighted blend', weatherUnit('in'))}</span></figcaption><ol aria-label="${t('Snowfall per day and night')}">${periods.map(p => `<li data-period-start="${p.start}" data-period-end="${p.end}" data-period-description="${escape(p.description)}" data-period-snow="${p.blendedIn ?? 'missing'}" style="flex-basis:${(p.end - p.start) / (state.end - state.start) * 100}%;--period-height:${(p.blendedIn ?? 0) / maximum * 100}%" title="${escape(p.description)}"><span class="forecast-period-bar ${p.blendedIn === null ? 'live-heat-missing' : ''}" aria-hidden="true"></span><span class="forecast-period-value" aria-hidden="true">${p.blendedIn === null ? '—' : escape(snowAmount(p.blendedIn))}</span><span class="cloud-sr-only">${escape(p.description)}</span></li>`).join('')}</ol><p id="live-pulse-value" class="live-caption"></p></figure>`;
 }
 
+function comparisonMeta(data, state, nws) {
+  const precipitation = METRICS[state.metric].field === 'precipIn';
+  return `<div class="forecast-chart-meta">
+    <div class="forecast-chart-status">${windowCaption(state, data)}
+      <div class="forecast-chart-sources">
+        <div${nws ? ' inert' : ''}>${forecastStatus(data)}</div>
+        <div${nws ? '' : ' inert'}>${snowLevelStatus(data, true)}</div>
+      </div>
+    </div>
+    <div class="live-metric-options"${precipitation ? '' : ' inert'}>
+      <div class="live-horizon" role="group" aria-label="${t('Chart precipitation interval')}">
+        ${[['precip', t('Total')], ['precip3', t('3 hours')], ['precip6', t('6 hours')]].map(([id, label]) =>
+          `<button id="chart-${id}" data-live-metric="${id}" aria-pressed="${state.metric === id}">${label}</button>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+
 export function comparison(data, state) {
   const models = selectedModels(data, state), nws = state.metric === 'level';
   const series = comparisonSeries(data, state.ids, state.metric, state.start, state.end);
-  return `${nws ? `<div class="forecast-card-toolbar">${durationControl('range',state)}${metricControls(state)}</div><p class="live-comparison-selection"><strong>${t('{0}-day reference', state.days)}</strong><span>${t('NWS · independent of selected models')}</span></p>` : controls('range',data,state,true)}
-    ${nws ? `<div class="live-nws-reference"><strong>${t('NWS snow level')}</strong><p>${t('One separate forecast. Model selection does not apply.')}</p>${snowLevelStatus(data)}</div>` : ''}<div class="forecast-chart-meta">${windowCaption(state, data)}${nws ? '' : forecastStatus(data)}</div>
+  return `${controls('range', data, state, true)}${comparisonMeta(data, state, nws)}
     <div id="live-chart" class="live-chart"></div>${!nws && models.length ? `<ul class="forecast-chart-legend" aria-label="${t('Forecast model legend')}">${models.map(model => `<li>${lineKey(model)}<span>${escape(model.label)}</span></li>`).join('')}</ul>` : ''}${state.metric === 'snow' ? snowTimeline(data,state) : ''}<p class="live-caption">${t('Shaded hours: overnight · gaps: missing data')}</p>
     <div class="forecast-chart-tools"><details id="chart-inspection" class="forecast-context live-preserve-details"><summary id="chart-inspection-button">${t('Inspect values')}</summary><div class="live-inspection"><label for="live-inspect-time">${t('Inspect')} <strong id="live-inspect-label"></strong></label><input id="live-inspect-time" type="range" min="0" max="${state.days * 24}" value="${Math.min(state.index, state.days * 24)}" aria-label="${t('Inspect forecast time')}"><div id="live-inspect-values" class="live-inspect-values"></div></div></details>
-    <details id="chart-reading-guide" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary><p class="live-chart-description">${t(METRICS[state.metric].note)}. ${nws ? t('Reference lines: {0} ft preference and {1} ft caution.', snowLevelBands(data.resort).dry.toLocaleString('en-US'), snowLevelBands(data.resort).wet.toLocaleString('en-US')) : t('Compare the line styles and model names below.')}</p><p class="live-caption">${t('Shading marks 6 pm–6 am. Gaps and early line endings mean no data. Tap the plot or open Inspect values to use the time slider.')}</p>${nws ? '' : `<div class="live-model-coverage">${models.map(m => {
+    <details id="chart-reading-guide" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary><p class="live-chart-description">${t(METRICS[state.metric].note)}. ${nws ? t('Reference lines: {0} ft preference and {1} ft caution.', snowLevelBands(data.resort).dry.toLocaleString('en-US'), snowLevelBands(data.resort).wet.toLocaleString('en-US')) : t('Compare the line styles and model names below.')}</p>${nws ? `<p class="live-caption">${t('One separate forecast. Model selection does not apply.')}</p>` : ''}<p class="live-caption">${t('Shading marks 6 pm–6 am. Gaps and early line endings mean no data. Tap the plot or open Inspect values to use the time slider.')}</p>${nws ? '' : `<div class="live-model-coverage">${models.map(m => {
       const values = series.lines.find(line => line.id === m.id)?.values || [];
       const offset = METRICS[state.metric].hours || 0, valid = values.slice(offset).filter(finite).length;
       const lastIndex = values.findLastIndex(finite), last = series.times[lastIndex];
