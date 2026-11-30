@@ -27,7 +27,7 @@ Open the [resort comparison](http://127.0.0.1:4173/) or the [Stevens Pass foreca
 - **Detailed forecasts** compare ECMWF, GFS, ICON, GDPS and HRRR over 1, 3, 5, or 15 days. Short-range models end at their published horizon. Charts cover snowfall, liquid precipitation, temperature, wind and cloud cover.
 - **Observations and roads** show the NWAC accumulation estimate, total snow depth and air temperature when available. The accumulation estimate is the latest snow depth minus the lowest reading in the preceding 24 hours. It requires all 25 hourly samples and excludes windows with changes greater than 12 inches between adjacent readings. Each reading carries its own observation time. Road reports identify their update time when the provider supplies one.
 
-The collector refreshes Open-Meteo forecasts, NWS snow levels, WSDOT reports and nearby NWAC stations every six hours. Page views read the saved data. A failed collection preserves the last successful snapshot and its retrieval time.
+The collector refreshes NWAC station observations hourly. Open-Meteo forecasts, NWS snow levels, and WSDOT reports refresh every six hours. Page views read the saved data. A failed collection preserves the last successful snapshot and its retrieval time.
 
 ## Tests and deployment
 

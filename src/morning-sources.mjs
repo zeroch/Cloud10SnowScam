@@ -1,7 +1,7 @@
-import { MORNING_RESORTS, stationUrl } from './config.mjs';
+import { MORNING_RESORTS, RESORT, stationUrl } from './config.mjs';
 import { finite, round } from './conditions.mjs';
 import { fetchText, parseNwac } from './provider-core.mjs';
-import { COLLECTION_INTERVAL, HOUR } from './time.mjs';
+import { COLLECTION_INTERVAL, HOUR, NWAC_COLLECTION_INTERVAL } from './time.mjs';
 
 const passNames = new Set(Object.values(MORNING_RESORTS).map(item => item.road.passName));
 const text = value => typeof value === 'string' ? value.trim().slice(0, 2000) : '';
@@ -24,7 +24,7 @@ function depthGain(rows, { value, observedAt }) {
   return { value: round(value - minimum, 2), observedAt };
 }
 
-export function parseMorningStation(html, station, now) {
+export function parseMorningStation(html, station, now, { includeHistory = false } = {}) {
   const [observation] = parseNwac(html, { slug: station.slug, stations: [station] });
   const rows = observation.rows.filter(row => row.time <= now + 5 * 60_000);
   const latest = field => {
@@ -36,7 +36,8 @@ export function parseMorningStation(html, station, now) {
   const snowfall24h = observation.hasSnowBoard && !observation.snowBlocked ? latest('boardIn') : null;
   if (!depth && !temperature && !snowfall24h) throw new Error('NWAC station returned no usable measurements');
   const depthGain24h = depth && !observation.snowBlocked ? depthGain(rows, depth) : null;
-  return { depth, temperature, snowfall24h, depthGain24h };
+  const readings = { depth, temperature, snowfall24h, depthGain24h };
+  return includeHistory ? { ...readings, stations: [observation] } : readings;
 }
 
 export function parseRoadReports(payload) {
@@ -58,26 +59,39 @@ const roadsUrl = () => {
   return `https://data.wsdot.wa.gov/arcgis/rest/services/TravelInformation/TravelInfoMtPassReports/FeatureServer/0/query?${params}`;
 };
 
-export function createMorningSources(store, { fetchFn = fetch, now = Date.now, resortIds = Object.keys(MORNING_RESORTS) } = {}) {
+export function createMorningSources(store, {
+  fetchFn = fetch, now = Date.now, resortIds = Object.keys(MORNING_RESORTS), includeBrooksHistory = false,
+} = {}) {
   const stationJobs = new Map(resortIds.map(resortId => {
     const station = MORNING_RESORTS[resortId].station;
     const url = stationUrl(station);
+    const includeHistory = includeBrooksHistory && resortId === RESORT.id;
     return [resortId, {
       id: 'nwac', key: `morning-nwac-${station.stid}`, name: `NWAC · ${station.name}`, url,
-      load: async timestamp => parseMorningStation(await fetchText(stationHistoryUrl(station), fetchFn, timestamp), station, timestamp),
+      interval: NWAC_COLLECTION_INTERVAL,
+      load: async timestamp => parseMorningStation(await fetchText(stationHistoryUrl(station), fetchFn, timestamp), station, timestamp, { includeHistory }),
     }];
   }));
   const roadJob = {
     id: 'wsdot', key: 'morning-wsdot', name: 'WSDOT pass reports', url: 'https://wsdot.com/travel/real-time/mountainpasses',
+    interval: COLLECTION_INTERVAL,
     load: async timestamp => parseRoadReports(JSON.parse(await fetchText(roadsUrl(), fetchFn, timestamp))),
   };
   const jobs = [...stationJobs.values(), roadJob];
+
+  function readBrooksHistory(timestamp) {
+    const { key, interval } = stationJobs.get(RESORT.id);
+    const settings = { now: timestamp, minAttemptIntervalMs: interval };
+    const latest = store.read(key, interval, settings);
+    // Retain the old history until the first shared collection succeeds.
+    return latest.data?.stations ? latest : store.read('brooks', interval, settings);
+  }
 
   function read(resortId, timestamp = now()) {
     const stationJob = stationJobs.get(resortId);
     if (!stationJob) throw new Error('Unknown resort');
     const config = MORNING_RESORTS[resortId];
-    const outcomes = [stationJob, roadJob].map(job => ({ job, result: store.read(job.key, COLLECTION_INTERVAL, { now: timestamp }) }));
+    const outcomes = [stationJob, roadJob].map(job => ({ job, result: store.read(job.key, job.interval, { now: timestamp }) }));
     const [station, roads] = outcomes.map(({ result }) => result.data);
     const road = roads?.[config.road.passName];
     return {
@@ -92,15 +106,15 @@ export function createMorningSources(store, { fetchFn = fetch, now = Date.now, r
         road: road ? { ...road, url: config.road.url } : null,
         roadLink: config.road.url,
       },
-      sources: outcomes.map(({ job, result }) => ({ id: job.id, name: job.name, url: job.url, status: result.status, fetchedAt: result.fetchedAt, refreshAfterMs: COLLECTION_INTERVAL, error: result.error, snapshotId: result.snapshotId ?? null })),
+      sources: outcomes.map(({ job, result }) => ({ id: job.id, name: job.name, url: job.url, status: result.status, fetchedAt: result.fetchedAt, refreshAfterMs: job.interval, error: result.error, snapshotId: result.snapshotId ?? null })),
     };
   }
 
   async function collect() {
     const timestamp = now();
-    return Promise.all(jobs.map(job => store.get(job.key, () => job.load(timestamp), COLLECTION_INTERVAL, {
-      now: timestamp, provider: job.id, minAttemptIntervalMs: COLLECTION_INTERVAL,
+    return Promise.all(jobs.map(job => store.get(job.key, () => job.load(timestamp), job.interval, {
+      now: timestamp, provider: job.id, minAttemptIntervalMs: job.interval,
     })));
   }
-  return { read, collect };
+  return { read, collect, readBrooksHistory };
 }

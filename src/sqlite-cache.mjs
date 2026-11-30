@@ -41,10 +41,13 @@ export function createSqliteCache(path, { leaseMs = 120_000, historyBytes = 200_
     catch (error) { db.exec('ROLLBACK'); throw error; }
   };
 
-  function nextAttemptAt(row, minAttemptIntervalMs) {
-    // Existing rows can have an earlier due time from the previous schedule or a failed fetch.
-    if (row?.attempt_at == null || minAttemptIntervalMs === 0) return row?.next_at ?? null;
-    return Math.max(row.next_at, row.attempt_at + minAttemptIntervalMs);
+  function nextAttemptAt(row, ttl, minAttemptIntervalMs) {
+    // Anchor regular polls to their start time and preserve saved retry delays.
+    const cadenceStart = minAttemptIntervalMs === ttl ? row?.attempt_at : null;
+    const due = row?.fetched_at != null && !row.error
+      ? (cadenceStart ?? row.fetched_at) + ttl : row?.next_at ?? null;
+    if (row?.attempt_at == null || minAttemptIntervalMs === 0) return due;
+    return Math.max(due, row.attempt_at + minAttemptIntervalMs);
   }
 
   function read(key, ttl, { now = Date.now(), minAttemptIntervalMs = 0 } = {}) {
@@ -54,7 +57,7 @@ export function createSqliteCache(path, { leaseMs = 120_000, historyBytes = 200_
       data, fetchedAt: row?.fetched_at ?? null, snapshotId: row?.snapshot_id ?? null,
       status: data == null ? 'unavailable' : !row.error && age >= 0 && age < ttl ? 'cached' : 'stale',
       error: row?.error ?? (data == null ? 'Waiting for scheduled collection' : null),
-      lastAttemptAt: row?.attempt_at ?? null, nextAttemptAt: nextAttemptAt(row, minAttemptIntervalMs),
+      lastAttemptAt: row?.attempt_at ?? null, nextAttemptAt: nextAttemptAt(row, ttl, minAttemptIntervalMs),
     };
   }
 
@@ -64,7 +67,7 @@ export function createSqliteCache(path, { leaseMs = 120_000, historyBytes = 200_
     const claimed = transaction(() => {
       db.prepare('INSERT OR IGNORE INTO entries(cache_key) VALUES (?)').run(key);
       const row = entry(key);
-      if (nextAttemptAt(row, minAttemptIntervalMs) > now || row.lease_until > now) return false;
+      if (nextAttemptAt(row, ttl, minAttemptIntervalMs) > now || row.lease_until > now) return false;
       const cooldown = provider && db.prepare('SELECT until_at FROM cooldowns WHERE provider=?').get(provider)?.until_at;
       if (cooldown > now) {
         db.prepare('UPDATE entries SET next_at=?, error=? WHERE cache_key=?').run(cooldown, 'Provider cooldown; using last saved data', key);

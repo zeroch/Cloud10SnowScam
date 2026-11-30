@@ -2,7 +2,7 @@ import { dashboard, jobFor, sample } from '../cloudflare-pilot/worker.mjs';
 import { RESORTS, MORNING_RESORTS, getResort, resortCacheKey, stationUrl } from 'cloud10-release/src/config.mjs';
 import { parseMorningStation, parseRoadReports, stationHistoryUrl } from 'cloud10-release/src/morning-sources.mjs';
 import { buildAdvice } from 'cloud10-release/src/advice.mjs';
-import { COLLECTION_INTERVAL } from 'cloud10-release/src/time.mjs';
+import { COLLECTION_INTERVAL, NWAC_COLLECTION_INTERVAL } from 'cloud10-release/src/time.mjs';
 
 const minute = 60_000, halfHour = 30 * minute, hour = 2 * halfHour;
 const favorites = new Set(['/', '/index.html', '/user/favorites', '/user/favorites/locations/snow-summary']);
@@ -33,15 +33,16 @@ export async function collectProduction(db, scheduled, upstream = fetch, clock =
   const now = clock(), tick = Math.floor(scheduled / minute);
   if (now < scheduled || now - scheduled >= halfHour) return;
   const minuteOfHour = tick % 60, hourSlot = Math.floor(tick / 60);
-  const collecting = hourSlot % (COLLECTION_INTERVAL / hour) === 0 && minuteOfHour >= 22 && minuteOfHour <= 34;
-  if (minuteOfHour !== 0 && !collecting) return;
+  const collectSixHourFeeds = hourSlot % (COLLECTION_INTERVAL / hour) === 0 && minuteOfHour >= 22 && minuteOfHour <= 30;
+  const stationResort = RESORTS[minuteOfHour - 31];
+  if (minuteOfHour !== 0 && !collectSixHourFeeds && !stationResort) return;
   await db.prepare('INSERT INTO production_clock (id,scheduled_ms) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET scheduled_ms=max(scheduled_ms,excluded.scheduled_ms)').bind(scheduled).run();
-  if (!collecting) return;
   // Keep the existing slot numbers so new attempts can supersede saved data.
-  if (minuteOfHour >= 31) {
-    await sample(db, stationJob(RESORTS[minuteOfHour - 31]), hourSlot, upstream, clock, true);
+  if (stationResort) {
+    await sample(db, stationJob(stationResort), hourSlot, upstream, clock, true);
     return;
   }
+  if (!collectSixHourFeeds) return;
   const phase = minuteOfHour - 22;
   const window = await db.prepare('SELECT start_ms FROM pilot_window WHERE id=1').first();
   const start = window ? Math.floor(window.start_ms / minute) : 22;
@@ -72,10 +73,10 @@ async function morning(db, resort, now) {
   const raw = measurements && JSON.parse(measurements.payload);
   const report = reports && parseRoadReports({ features: JSON.parse(reports.payload).map(attributes => ({ attributes })) })[road.passName];
   const sources = [
-    { id: 'nwac', name: 'NWAC · ' + station.name, url: stationUrl(station), row: measurements },
-    { id: 'wsdot', name: 'WSDOT pass reports', url: 'https://wsdot.com/travel/real-time/mountainpasses', row: reports },
-  ].map(({ row, ...info }) => ({ ...info, fetchedAt: row?.fetched_ms ?? null, refreshAfterMs: COLLECTION_INTERVAL,
-    status: !row ? 'unavailable' : row.outcome === 'ok' && now - row.fetched_ms < COLLECTION_INTERVAL ? 'cached' : 'stale',
+    { id: 'nwac', name: 'NWAC · ' + station.name, url: stationUrl(station), row: measurements, refreshAfterMs: NWAC_COLLECTION_INTERVAL },
+    { id: 'wsdot', name: 'WSDOT pass reports', url: 'https://wsdot.com/travel/real-time/mountainpasses', row: reports, refreshAfterMs: COLLECTION_INTERVAL },
+  ].map(({ row, ...info }) => ({ ...info, fetchedAt: row?.fetched_ms ?? null,
+    status: !row ? 'unavailable' : row.outcome === 'ok' && now - row.fetched_ms < info.refreshAfterMs ? 'cached' : 'stale',
     snapshotId: row?.slot ?? null, error: null }));
   return { morning: { station: { ...station, snowfall24h: raw?.snowfall24h ?? null, depth: raw?.depth ?? null, depthGain24h: raw?.depthGain24h ?? null,
     temperature: raw?.temperature ?? null }, road: report ? { ...report, url: road.url } : null, roadLink: road.url }, sources };
