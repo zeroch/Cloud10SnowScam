@@ -126,22 +126,23 @@ export function renderTimelineDetail(board, selectedDay) {
     ${Number.isFinite(collected) ? `<p>${escape(t('Retrieved {0} {1} PT', formatDate(collected), formatTime(collected)))}</p>` : ''}`;
 }
 
-function timelineObservation(row) {
+function timelineObservation(row, heavy) {
   const { station, reading } = row.observation;
-  const short = { 54: 'Campbell', 23: 'East Shed', 5: 'Heather Mdws' }[station.stid] || station.name;
   const amount = reading ? depthNumber(reading.value) : null;
+  const accumulation = !reading ? 'unavailable' : reading.value > heavy ? 'heavy' : reading.value > 0 ? 'snow' : 'none';
   const observedAt = reading?.observedAt;
   const when = Number.isFinite(observedAt) ? formatTime(observedAt) : '';
   const compactTime = displayLanguage === 'en' ? when.replace(/(?::00)?\s*(AM|PM)$/i, (_, period) => period[0].toLowerCase()) : when;
   const stale = reading?.state === 'stale';
+  const note = [compactTime, stale && t('Stale')].filter(Boolean).join(' · ');
   const title = [t('NWAC snow-board accumulation'), t(station.name),
     reading ? timelineUnit(amount) : t('No usable 24h snow-depth record'),
-    reading && t('24h estimate'), reading && rangeTime(observedAt), stale && t('Stale reading')].filter(Boolean).join(' · ');
-  return `<div class="timeline-reading" data-observation-state="${reading?.state || 'unavailable'}" title="${escape(title)}">
+    reading && t('24h estimate'), reading && rangeTime(observedAt), stale && t('Stale reading'),
+    accumulation === 'heavy' && conditionLabel('heavy', heavy)].filter(Boolean).join(' · ');
+  return `<div class="timeline-reading" data-observation-state="${reading?.state || 'unavailable'}" data-observation-accumulation="${accumulation}" title="${escape(title)}">
     <span class="compare-sr-only">${escape(title)}</span>
-    <span aria-hidden="true">${amount === null ? '—' : depthMarkup(amount)}</span>
-    <small aria-hidden="true">${escape(t(short))}${!stale && compactTime ? ' · ' + escape(compactTime) : ''}</small>
-    ${stale ? `<small class="timeline-stale" aria-hidden="true">${escape([compactTime, t('Stale')].filter(Boolean).join(' · '))}</small>` : ''}
+    <span class="timeline-reading-amount" aria-hidden="true">${amount === null ? '—' : depthMarkup(amount)}</span>
+    ${note ? `<small${stale ? ' class="timeline-stale"' : ''} aria-hidden="true">${escape(note)}</small>` : ''}
   </div>`;
 }
 
@@ -185,7 +186,7 @@ function timelineResort(row, board, selectedDay) {
         <h2 class="resort-name"><a id="timeline-resort-${resort.id}" data-timeline-link href="${escape(row.href)}" aria-label="${escape(resort.name + ' · ' + point)}">${escape(resort.name)}</a></h2>
         <p class="resort-point" title="${escape(point)}">${escape(resortElevation(resort))}</p>
       </div>
-      ${timelineObservation(row)}
+      ${timelineObservation(row, board.heavy)}
       ${status ? `<p class="timeline-status">${escape(status)}</p>` : ''}
     </div>
     ${blocks}

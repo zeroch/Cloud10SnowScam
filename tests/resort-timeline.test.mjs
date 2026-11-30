@@ -109,9 +109,30 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   assert.match(html, /aria-hidden="true">5 <span class="compare-unit">in<\/span>\*<\/span>/);
   assert.doesNotMatch(html, /Daily amounts under|An asterisk marks a subtotal/);
   assert.match(html, /Forecast unavailable/);
-  assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span aria-hidden="true">—<\/span>/);
+  assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span class="timeline-reading-amount" aria-hidden="true">—<\/span>/);
   assert.match(html, /Stale/);
   assert.match(html, /data-available="false"[^>]*aria-label="[^"]*Incomplete snowfall coverage[^"]*"[^>]*>\s*<span[^>]*>\s*<span[^>]*><\/span><span class="timeline-day-value">—<\/span>/);
+});
+
+test('snow board colors follow depth gain and the visible note gives the observation time', ctx => {
+  ctx.after(() => setDisplayUnits({}));
+  const entries = resortTimelineFixture();
+  entries.stevenspass.data.morning.station.depthGain24h.value = 7.01;
+  entries.crystalmountain.data.morning.station.depthGain24h.value = 7;
+  entries.mtbaker.data.morning.station.depthGain24h.value = 0;
+
+  const readings = () => [...renderComparison(timeline(entries)).matchAll(/<div class="timeline-reading"[^>]*>[\s\S]*?<\/div>/g)]
+    .map(([markup]) => markup);
+  const cells = readings();
+  const colors = cells => cells.map(markup => markup.match(/data-observation-accumulation="([^"]*)"/)?.[1]);
+  assert.deepEqual(colors(cells), ['heavy', 'snow', 'unavailable', 'none']);
+  const notes = cells.flatMap(markup => [...markup.matchAll(/<small[^>]*>([^<]*)<\/small>/g)].map(([, text]) => text));
+  assert.deepEqual(notes, ['2p', '2p', '9:30a · Stale']);
+
+  setDisplayUnits({ depth: 'cm' });
+  const metric = readings();
+  assert.deepEqual(colors(metric), colors(cells));
+  assert.match(metric[0], />17\.8054 <span class="compare-unit">cm<\/span>/);
 });
 
 test('the 15-day view renders one date axis and localized units at an equivalent bar scale', () => {
