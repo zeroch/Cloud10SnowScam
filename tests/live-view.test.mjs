@@ -7,6 +7,7 @@ import chinese from '../public/clone/zh-CN.mjs';
 import { RESORT } from '../src/config.mjs';
 import { overnightFixture, EXAMPLE_NOW } from './fixtures/overnight.mjs';
 import { horizonFixture, HORIZON_NOW } from './fixtures/horizon.mjs';
+import { mondaySnowfallFixture, MONDAY_NOW } from './fixtures/resort-comparison.mjs';
 
 // Resolve the browser's /lib imports to their real source files for Node.
 const source = (await readFile(new URL('../public/clone/live-view.mjs', import.meta.url), 'utf8'))
@@ -122,9 +123,9 @@ test('chart inspection rounds snowfall up while preserving zero, missing and liq
 test('daily and chart displays convert temperature and precipitation independently', ctx => {
   ctx.after(() => setDisplayUnits({}));
   const snapshot = data();
-  const temperatures = [68, 25, 20, 32];
+  const temperatures = new Map([[0, 68], [1, 25], [2, 20], [17, 32]]);
   snapshot.models[0].points.forEach((point, index) => {
-    point.temperatureF = temperatures[index] ?? null;
+    point.temperatureF = temperatures.get(index) ?? null;
   });
   snapshot.models.push({
     ...snapshot.models[0], id: 'b', label: 'Model B',
@@ -310,7 +311,7 @@ test('precipitation period selection clips to the remaining night and falls back
   const window = { start, end: start + 24 * H, days: 1 };
   const selected = view.precipitationWindow({ ...window, precipPeriod: 'next-night' });
   assert.equal(selected.start, start);
-  assert.equal(selected.end, Date.parse('2026-10-16T13:00Z'));
+  assert.equal(selected.end, Date.parse('2026-10-16T15:00Z'));
   assert.equal(selected.partial, true);
   const expired = view.precipitationWindow({ ...window, precipPeriod: '0' });
   assert.equal(expired.key, selected.key);
@@ -322,8 +323,8 @@ test('precipitation period selection preserves the real duration across the fall
   assert.equal(typeof view.precipitationWindow, 'function');
   const start = Date.parse('2026-11-01T01:00Z'); // Oct 31 6 pm PDT
   const period = view.precipitationWindow({ start, end: start + 24 * H, days: 1 });
-  assert.equal(period.end, Date.parse('2026-11-01T14:00Z')); // Nov 1 6 am PST
-  assert.equal((period.end - period.start) / H, 13);
+  assert.equal(period.end, Date.parse('2026-11-01T16:00Z')); // Nov 1 8 am PST
+  assert.equal((period.end - period.start) / H, 15);
 });
 
 test('phone precipitation totals retain missing-hour evidence for both snowfall and liquid precipitation', () => {
@@ -374,6 +375,25 @@ test('resort Today names the opening forecast and anchors the 24-hour estimate t
   assert.doesNotMatch(details, /data-target-inches=/);
   assert.doesNotMatch(html, /Forecast horizon|Night to review|6 pm–6 am/);
   assert.equal(view.summary(snapshot, { ...current, horizon: 5, nightChoice: '2026-10-18' }), html);
+});
+
+test('resort Today and its 15-day chart show the same Monday snowfall total', () => {
+  const snapshot = mondaySnowfallFixture().stevenspass.data;
+  const current = { ...state, page: 'stevens', now: MONDAY_NOW };
+  const today = view.summary(snapshot, current);
+  assert.match(today, /<h3>Full-day snowfall estimate<\/h3>\s*<p[^>]*><strong>4<\/strong> <span>in<\/span>/);
+  assert.match(today, /Sun, Nov 29 4:00 PM PT → Mon, Nov 30 4:00 PM PT/);
+  assert.match(today, /Still expected to fall[\s\S]*?12:30 PM–4:00 PM · Mon, Nov 30 PT/);
+
+  const chart = view.extendedOutlook(snapshot, current);
+  assert.match(chart, /Days 1–5<\/span>\s*<strong>5/);
+  assert.match(chart, /aria-label="Nov 30: 4 inches/);
+  assert.match(chart, /aria-label="Dec 1: 1 inch/);
+  assert.match(chart, /4 pm the previous day to 4 pm/);
+
+  for (const model of snapshot.models) model.points = model.points.filter(point => point.time >= Date.parse('2026-11-30T08:00Z'));
+  assert.match(view.summary(snapshot, current), /<h3>Full-day snowfall estimate<\/h3>\s*<p[^>]*>Incomplete snowfall coverage<\/p>/);
+  assert.match(view.extendedOutlook(snapshot, current), /aria-label="Nov 30: Incomplete snowfall coverage/);
 });
 
 test('resort Today leads with reported zero by day and keeps the next opening forecast in Details', () => {
@@ -527,18 +547,29 @@ test('daily marks a range unavailable when only the blended hours cover a period
 test('the day/night snow timeline uses available hourly forecasts and preserves missing periods', () => {
   assert.equal(typeof view.snowTimeline, 'function');
   const snapshot = data();
-  const start = Date.parse('2026-01-05T02:00Z'); // 6 pm Pacific
+  const start = Date.parse('2026-01-05T00:00Z'); // 4 pm Pacific
   const options = { ...state, start, end: start + 24 * H };
   snapshot.models.push({ ...snapshot.models[0], id: 'b', label: 'Model B', points: snapshot.models[0].points.map(p => ({ ...p, snowIn: 1 })) });
   snapshot.models.push({ ...snapshot.models[0], id: 'c', label: 'Incomplete', points: [] });
   let html = view.snowTimeline(snapshot, { ...options, ids: ['a','b','c'] });
-  assert.match(html, /data-period-snow="9"/); // Both available models share the fallback weight.
+  assert.match(html, /data-period-snow="12"/); // Both available models share the fallback weight.
   assert.match(html, /2 of 3 models/);
   html = view.snowTimeline(snapshot, { ...options, ids: ['c'] });
   assert.match(html, /data-period-snow="missing"/);
   assert.doesNotMatch(html, /data-period-snow="0"/);
   snapshot.models[0].points.forEach(p => { p.snowIn = 0; });
   assert.match(view.snowTimeline(snapshot, { ...options, ids: ['a'] }), /data-period-snow="0"/);
+});
+
+test('day/night subtotals assign midnight and closing hours to the date people ski', () => {
+  const snapshot = mondaySnowfallFixture().stevenspass.data;
+  const start = Date.parse('2026-11-30T00:00Z'), end = Date.parse('2026-12-01T01:00Z');
+  const options = { ...state, start, end, now: MONDAY_NOW, ids: snapshot.models.map(model => model.id) };
+  const html = view.snowTimeline(snapshot, options);
+  assert.deepEqual([...html.matchAll(/data-period-snow="([^"]+)"/g)].map(match => Number(match[1])), [2.4, 1.3, .2]);
+  assert.match(html, /Mon, Nov 30 night/);
+  assert.match(html, /Tue, Dec 1 night/);
+  assert.match(view.daily(snapshot, options), /Day 8 am–4 pm · Night 4 pm–8 am Pacific/);
 });
 
 test('the visible Tomorrow surface retains source gaps and elapsed-night warnings', () => {

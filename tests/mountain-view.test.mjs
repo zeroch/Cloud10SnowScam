@@ -8,7 +8,8 @@ const source = (await readFile(new URL('../public/clone/live-view.mjs', import.m
   .replaceAll(/from '\/lib\/([^']+)'/g, (_, file) => `from '${new URL('../src/' + file, import.meta.url).href}'`);
 const view = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const H = 3_600_000, NOW = Date.parse('2026-11-03T20:30:00Z');
-const data = resort => ({ resort, generatedAt: NOW, models: [{ id: 'a', label: 'Model A', points: Array.from({ length: 400 }, (_, i) => ({ time: Date.parse('2026-11-03T08:00:00Z') + i * H, snowIn: 0.01 })) }],
+const SKI_DAY_START = Date.parse('2026-11-03T00:00:00Z');
+const data = resort => ({ resort, generatedAt: NOW, models: [{ id: 'a', label: 'Model A', points: Array.from({ length: 400 }, (_, i) => ({ time: SKI_DAY_START + i * H, snowIn: 0.01 })) }],
   sources: [{ id: 'forecast', status: 'cached', fetchedAt: NOW, refreshAfterMs: H }, { id: 'nwac', status: 'cached', fetchedAt: NOW, refreshAfterMs: H }, { id: 'wsdot', status: 'cached', fetchedAt: NOW, refreshAfterMs: H }], stations: [], snowLevels: [],
   morning: { station: { ...MORNING_RESORTS[resort.id].station, snowfall24h: { value: 12, observedAt: NOW - 2 * H }, depth: { value: 12, observedAt: NOW - H }, depthGain24h: { value: 1, observedAt: NOW - H }, temperature: { value: 33, observedAt: NOW - 4 * H } },
     road: { passName: 'Stevens Pass US 2', condition: '<script>bad</script>', directions: [{ direction: 'Eastbound', message: 'Chains advised' }], issuedAt: null, url: 'https://wsdot.com/travel/real-time/mountainpasses/stevens' },
@@ -20,10 +21,10 @@ test('15-day view shows full and partial model coverage without creating snowfal
   const html = view.extendedOutlook(d, { now: NOW });
   assert.match(html, /15.day snowfall/i);
   assert.match(html, /Days 1–5<\/span>\s*<strong>2<small> in<\/small>/);
-  assert.match(html, /Days 6–10/);
-  assert.match(html, /Days 11–15<\/span>\s*<strong>Unavailable<\/strong>/);
+  assert.match(html, /Days 6–10<\/span>\s*<strong>—<\/strong>\s*<small>Incomplete snowfall coverage/);
+  assert.match(html, /Days 11–15<\/span>\s*<strong>—<\/strong>\s*<small>Forecast unavailable/);
   assert.match(html, /class="mountain-day-amount">1<\/span>/);
-  assert.match(html, /1 model/); assert.match(html, /Unavailable/); assert.match(html, /remaining/i);
+  assert.match(html, /4 pm the previous day to 4 pm/);
   assert.match(html, /class="mountain-day-models">1 model</);
   assert.match(html, /id="fifteen-day-timeline"[^>]*tabindex="0"/);
   assert.doesNotMatch(html, /NaN|undefined/);
@@ -31,8 +32,8 @@ test('15-day view shows full and partial model coverage without creating snowfal
 
 test('15-day snowfall colors use current snow levels and a strict eight-inch threshold', () => {
   const snapshot = data(RESORTS[1]);
-  const end = Date.parse('2026-11-04T08:00:00Z');
-  const belowPoint = { start: NOW, end, feet: snapshot.resort.elevationFt - 1 };
+  const end = Date.parse('2026-11-04T00:00:00Z');
+  const belowPoint = { start: SKI_DAY_START, end, feet: snapshot.resort.elevationFt - 1 };
   const source = { id: 'nws', status: 'cached', fetchedAt: NOW };
   snapshot.sources.push(source);
   snapshot.snowLevels = [belowPoint];

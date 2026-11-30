@@ -1,5 +1,5 @@
 import { RESORTS, MODELS, MORNING_RESORTS } from '../../src/config.mjs';
-import { HOUR, nightWindow, localDayStart } from '../../src/time.mjs';
+import { HOUR, nightWindow, snowfallDayWindow } from '../../src/time.mjs';
 
 export const COMPARISON_NOW = Date.parse('2026-10-19T00:00:00Z');
 // The approved mockup's fictional values. Only test/preview code imports this.
@@ -59,8 +59,7 @@ export function resortTimelineFixture(now = TIMELINE_NOW, overrides = {}) {
   RESORTS.forEach((resort, index) => {
     const data = entries[resort.id].data;
     const days = amounts[index].map((amount, day) => ({
-      start: day === 0 ? Math.ceil(now / HOUR) * HOUR : localDayStart(now, day),
-      end: localDayStart(now, day + 1), amount: overrides[resort.id]?.[day] ?? amount,
+      ...snowfallDayWindow(now, day), amount: overrides[resort.id]?.[day] ?? amount,
       condition: conditions[index][day],
     }));
     const points = days.flatMap(({ start, end, amount, condition }) => {
@@ -82,5 +81,29 @@ export function resortTimelineFixture(now = TIMELINE_NOW, overrides = {}) {
       depthGain24h: index === 2 ? null : { value: [1, 0, 0, 2][index], observedAt: now - (index === 3 ? 5.25 : .75) * HOUR },
     } };
   });
+  return entries;
+}
+
+export const MONDAY_NOW = Date.parse('2026-11-30T20:30Z'); // Monday 12:30 pm Pacific
+
+export function mondaySnowfallFixture() {
+  const entries = resortTimelineFixture(MONDAY_NOW);
+  const snowByHourEnd = new Map([
+    ['2026-11-30T01:00Z', .5], // Sunday 4–5 pm
+    ['2026-11-30T08:00Z', .4], // Sunday 11 pm–midnight
+    ['2026-11-30T09:00Z', .6], // Monday midnight–1 am
+    ['2026-11-30T16:00Z', .9], // Monday 7–8 am
+    ['2026-11-30T17:00Z', .2], // Monday 8–9 am
+    ['2026-12-01T00:00Z', 1.1], // Monday 3–4 pm
+    ['2026-12-01T01:00Z', .2], // Monday 4–5 pm, counted Tuesday
+    ['2026-12-02T01:00Z', .2],
+    ['2026-12-03T01:00Z', .2],
+  ].map(([time, inches]) => [Date.parse(time), inches]));
+  for (const model of entries.stevenspass.data.models) {
+    for (const point of model.points) {
+      point.snowIn = snowByHourEnd.get(point.time) ?? 0;
+      point.precipIn = point.snowIn / 7;
+    }
+  }
   return entries;
 }

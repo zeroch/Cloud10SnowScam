@@ -6,7 +6,7 @@ import * as comparison from '../src/resort-comparison.mjs';
 import { comparisonReturnUrl, forecastDetailUrl } from '../src/navigation.mjs';
 import { HOUR } from '../src/time.mjs';
 import zh from '../public/clone/zh-CN.mjs';
-import { resortTimelineFixture, TIMELINE_NOW as NOW } from './fixtures/resort-comparison.mjs';
+import { mondaySnowfallFixture, MONDAY_NOW, resortTimelineFixture, TIMELINE_NOW as NOW } from './fixtures/resort-comparison.mjs';
 
 function timeline(entries = resortTimelineFixture(), now = NOW, options = {}) {
   assert.equal(typeof comparison.buildResortTimeline, 'function', 'the comparison exposes a 15-day view');
@@ -15,7 +15,7 @@ function timeline(entries = resortTimelineFixture(), now = NOW, options = {}) {
 
 const view = await readFile(new URL('../public/clone/resort-comparison-view.mjs', import.meta.url), 'utf8');
 const resolved = view.replaceAll(/from '\/lib\/([^']+)'/g, (_, file) => "from '" + new URL('../src/' + file, import.meta.url).href + "'");
-const { renderComparison } = await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'));
+const { renderComparison, renderTimelineDetail } = await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'));
 
 test('Today and Overview replace the forecast window picker', () => {
   const today = renderComparison(comparison.buildResortComparison(resortTimelineFixture(), NOW));
@@ -52,11 +52,24 @@ test('the blend retains unrounded totals, uses a strict seven-inch threshold, an
   assert.equal(row.blocks[0].blendedIn, 21.21);
 });
 
+test('Monday includes Sunday night and rounds the five-day comparison subtotal once', () => {
+  const board = timeline(mondaySnowfallFixture(), MONDAY_NOW);
+  const row = board.rows[0];
+  assert.deepEqual(row.days.slice(0, 2).map(day => [day.blendedIn, day.min, day.max]), [[3.7, 3.7, 3.7], [.2, .2, .2]]);
+  assert.deepEqual([row.blocks[0].blendedIn, row.blocks[0].min, row.blocks[0].max], [4.3, 4.3, 4.3]);
+  const html = renderComparison(board);
+  assert.match(html, /Days 1–5 · 5 inches/);
+  assert.match(html, /Mon, Nov 30 · 4 inches/);
+  assert.match(html, /Tue, Dec 1 · 1 inch/);
+  const detail = renderTimelineDetail(board, { resortId: row.resort.id, index: 0 });
+  assert.match(detail, /Sun, Nov 29 4:00 PM PT → Mon, Nov 30 4:00 PM PT/);
+});
+
 test('every resort uses matching Pacific dates, including the month rollover and DST-day length', () => {
   const result = timeline();
   assert.equal(result.rows.length, 4);
   assert.ok(result.rows.every(row => row.days.length === 15));
-  assert.equal(result.days[0].start, Date.parse('2026-11-28T03:00Z'));
+  assert.equal(result.days[0].start, Date.parse('2026-11-27T00:00Z'));
   assert.equal(result.days[4].calendarStart, Date.parse('2026-12-01T08:00Z'));
   assert.equal(result.days[1].weekend, true);
   assert.equal(result.days[3].weekend, false);
@@ -89,7 +102,7 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   assert.match(html, /Forecast unavailable/);
   assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span aria-hidden="true">—<\/span>/);
   assert.match(html, /Stale/);
-  assert.match(html, /data-available="false"[^>]*>[\s\S]*?>0<\/span>/);
+  assert.match(html, /data-available="false"[^>]*aria-label="[^"]*Incomplete snowfall coverage[^"]*"[^>]*>\s*<span[^>]*>\s*<span[^>]*><\/span><span class="timeline-day-value">—<\/span>/);
 });
 
 test('the 15-day view renders one date axis and localized units at an equivalent bar scale', () => {
@@ -99,7 +112,7 @@ test('the 15-day view renders one date axis and localized units at an equivalent
   assert.match(html, /Days 6–10/);
   assert.match(html, /Days 11–15/);
   assert.equal((html.match(/data-timeline-date=/g) || []).length, 15);
-  assert.match(html, /Remaining today/);
+  assert.match(html, /4 pm the previous day to 4 pm/);
   assert.match(html, /15″/);
   assert.match(html, /10 in/);
   assert.match(html, /class="timeline-observed-label">Snow board<\/span>/);
