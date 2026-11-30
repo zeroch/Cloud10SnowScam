@@ -12,4 +12,6 @@ Cloud10 CI runs automatically on each same-repository `codex/` push. The private
 
 Every merge that passes push CI on `main` publishes an exact Worker preview. The latest successful main build also updates the staging bookmark. Production traffic changes only when a maintainer selects a version and its traffic percentage in Cloudflare. [Staging forecast](https://staging-cloud10-forecast.chenze62.workers.dev/) · [Release procedure](docs/deployment/cloudflare-production.md)
 
+Before each production promotion, verify that live production payloads meet the exact staged build’s data requirements. Check fields, types, units, and the required model and valid-time coverage in the saved forecasts for all four resorts. Confirm that new and changed forecast rows render using those payloads. For hourly snow level, check for matching `wetBulbF` values from HRRR and IFS at the displayed forecast times.
+
 [Agent procedure](AGENTS.md) · [PR-opening workflow](.github/workflows/open-ai-pr.yml) · [Main ruleset](.github/rulesets/main.json)
