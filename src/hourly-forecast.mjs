@@ -1,5 +1,5 @@
 import { HOUR } from './time.mjs';
-import { finite } from './conditions.mjs';
+import { finite, blendedSnowLevel, roundSnowLevel } from './conditions.mjs';
 import { intervalTotal } from './forecast.mjs';
 
 export const HOURLY_COUNT = 36;
@@ -47,18 +47,6 @@ function levelBand(feet, bands) {
   return wholeFeet <= bands.purpleMax ? 'purple' : 'green';
 }
 
-function estimateSnowLevel(elevationFt, ifsWetBulbF, hrrrWetBulbF) {
-  if (!finite(ifsWetBulbF) || !finite(hrrrWetBulbF)) return null;
-  const wetBulbC = ((ifsWetBulbF + hrrrWetBulbF) / 2 - 32) / 1.8;
-  // Project the 0.5°C wet-bulb height using a fixed 6.5°C/km lapse rate.
-  return Math.max(0, elevationFt + (wetBulbC - 0.5) / (0.0065 * 0.3048));
-}
-
-function roundSnowLevel(feet) {
-  // Account for floating-point noise at the midpoint between 100-ft increments.
-  return feet === null ? null : Math.round(Number(feet.toPrecision(15)) / 100) * 100;
-}
-
 export function hourlyForecast(data, now) {
   const start = Math.ceil(now / HOUR) * HOUR;
   const points = data.models.find(model => model.id === 'ecmwf_ifs025')?.points ?? [];
@@ -76,7 +64,7 @@ export function hourlyForecast(data, now) {
     const snowIn = nonnegative(ending?.snowIn);
     const temperatureF = finite(instant?.temperatureF) ? instant.temperatureF : null;
     const cloudPct = instant?.cloudPct <= 100 ? nonnegative(instant.cloudPct) : null;
-    const estimatedFeet = estimateSnowLevel(data.resort.elevationFt, instant?.wetBulbF, hrrrWetBulbByTime.get(time));
+    const estimatedFeet = blendedSnowLevel(data.resort.elevationFt, instant?.wetBulbF, hrrrWetBulbByTime.get(time));
     return {
       time, temperatureF, snowIn, cloudPct,
       estimatedSnowLevelFt: roundSnowLevel(estimatedFeet), estimatedLevelBand: levelBand(estimatedFeet, bands),

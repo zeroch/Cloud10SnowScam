@@ -549,9 +549,9 @@ test('daily snow level compares the NWS range with the resort forecast elevation
   ];
   snapshot.snowLevels = intervals(2800, 3300);
   let html = view.daily(snapshot, options);
-  assert.match(html, /vs 5,600 ft · NWS/);
-  assert.match(html, /Below point[\s\S]*?2,800–3,300 ft/);
-  assert.match(html, /forecast point.*not the resort base/i);
+  assert.match(html, /Snow level<br>vs 5,600 ft/);
+  assert.match(html, /Below point[\s\S]*?2,800–3,300 ft · NWS/);
+  assert.match(html, /Snow level is compared with the Mid-mountain forecast point at 5,600 ft/);
   snapshot.snowLevels = intervals(6000, 6300);
   assert.match(view.daily(snapshot, options), /Above point/);
   snapshot.snowLevels = intervals(5000, 6000);
@@ -562,10 +562,47 @@ test('daily snow level compares the NWS range with the resort forecast elevation
   html = view.daily(snapshot, options);
   assert.match(html, /Partial coverage[\s\S]*?2,800 ft in available hours · Below point/);
   snapshot.snowLevels = [];
-  assert.match(view.daily(snapshot, options), /Unavailable[\s\S]*?No NWS coverage/);
+  assert.match(view.daily(snapshot, options), /Unavailable[\s\S]*?No snow-level coverage/);
   snapshot.snowLevels = intervals(2800, 3300);
   snapshot.sources[1].status = 'stale';
   assert.match(view.daily(snapshot, options), /2,800–3,300 ft · saved NWS forecast/);
+});
+
+test('daily snow level fills NWS gaps with the same wet-bulb formula through the GFS horizon', ctx => {
+  ctx.after(() => setDisplayLanguage('en'));
+  const snapshot = data();
+  const start = Date.parse('2026-01-15T00:00Z'); // Jan 14, 4 p.m. Pacific
+  snapshot.resort = RESORT;
+  snapshot.sources[1].status = 'fresh';
+  // Two intervals jointly cover the first hour, where the IFS estimate is much higher.
+  snapshot.snowLevels = [
+    { start, end: start + H / 2, feet: 4000 },
+    { start: start + H / 2, end: start + H, feet: 4000 },
+  ];
+  const points = (length, temperature) => Array.from({ length }, (_, i) => ({
+    time: start + i * H, wetBulbF: temperature(i),
+  }));
+  const gfs = points(24, () => 36.5);
+  snapshot.models = [
+    { id: 'ecmwf_ifs025', points: points(16, i => i === 0 ? 52 : i === 1 ? 31.1 : 32.9) },
+    { id: 'gfs_hrrr', points: [{ time: start + H, wetBulbF: 34.7 }] },
+    { id: 'gfs_global', points: gfs },
+  ];
+  const options = { ...state, ids: [], start, end: start + 24 * H };
+  const cells = () => [...view.daily(snapshot, options).matchAll(/<td class="live-daily-level">([\s\S]*?)<\/td>/g)].map(match => match[1]);
+  assert.deepEqual(cells(), [
+    '<strong>Near point</strong><small>4,000–4,800 ft · NWS · HRRR + IFS / ECMWF IFS estimates</small>',
+    '<strong>Above point</strong><small>5,800 ft · GFS estimate</small>',
+  ]);
+  setDisplayLanguage('zh-CN', chinese);
+  assert.match(cells()[1], /5,800 英尺 · GFS 估算/);
+  setDisplayLanguage('en');
+  gfs[18].wetBulbF = null;
+  assert.match(cells()[1], /Partial coverage.*5,800 ft in available hours · Above point · GFS estimate/);
+  // Older collected snapshots do not carry the optional GFS field.
+  gfs.forEach(point => delete point.wetBulbF);
+  assert.match(cells()[0], /4,000–4,800 ft/);
+  assert.match(cells()[1], /Unavailable.*No snow-level coverage/);
 });
 
 test('daily marks a range unavailable when only the blended hours cover a period', () => {

@@ -1,10 +1,10 @@
 import { displayLanguage, displayUnits, t, modelCountLabel, convertWeather, depthNumber, depthThreshold, depthUnitName, overnightTarget, weatherUnit } from '/lib/i18n.mjs';
 import { RESORT, MORNING_RESORTS, getResort, snowLevelBands, stationUrl } from '/lib/config.mjs';
 import { HOUR, SNOW_OPEN_HOUR, SNOW_CLOSE_HOUR, formatDate, formatTime, localDayStart, localParts, isPacificWeekend } from '/lib/time.mjs';
-import { finite, stationSummary, summarizeSnowLevel } from '/lib/conditions.mjs';
+import { finite, stationSummary, summarizeSnowLevel, roundSnowLevel } from '/lib/conditions.mjs';
 import {
   COMPARISON_DAYS, METRICS, forecastRange, createSnowfallBlend, SNOW_BLEND, forecastPeriods, forecastBins, intervalTotal,
-  tomorrowForecast, resortSnowfallForecast, horizonForecast, fifteenDayForecast,
+  tomorrowForecast, resortSnowfallForecast, horizonForecast, fifteenDayForecast, createDailySnowLevel,
   personalSnowQuality, snowAmount, snowRange, snowfallCoverageLabel, comparisonSeries,
   MIN_DAILY_SNOWFALL_IN, roundedDailySnowfall, dailySnowRange, roundedSnowfallBlock,
 } from '/lib/forecast.mjs';
@@ -302,17 +302,20 @@ function forecastGuide(data, state, night) {
   </details>`;
 }
 
-function levelForPeriod(data, period) {
-  const level = summarizeSnowLevel(data.snowLevels || [], period.start, period.end);
-  if (sourceState(data, 'nws') === 'unavailable' || !finite(level.min)) return { value: t('Unavailable'), note: t('No NWS coverage') };
-  const roundedMin = Math.round(level.min / 100) * 100, roundedMax = Math.round(level.max / 100) * 100;
+function levelForPeriod(data, level) {
+  if (!finite(level.min)) return { value: t('Unavailable'), note: t('No snow-level coverage') };
+  const roundedMin = roundSnowLevel(level.min), roundedMax = roundSnowLevel(level.max);
   const min = roundedMin.toLocaleString('en-US'), max = roundedMax.toLocaleString('en-US');
   const value = t('{0}{1} ft', min, min === max ? '' : '–' + max);
   const point = resortFor(data).elevationFt;
   const relation = roundedMax < point ? t('Below point') : roundedMin > point ? t('Above point')
     : level.min < point && level.max > point ? t('Crosses point') : t('Near point');
-  const saved = sourceUsable(data, 'nws') ? '' : t(' · saved NWS forecast');
-  return { value: level.complete ? relation : t('Partial coverage'), note: `${value}${level.complete ? '' : t(' in available hours · {0}', relation)}${saved}` };
+  const sources = [];
+  if (level.hasNws) sources.push(sourceUsable(data, 'nws') ? 'NWS' : t('saved NWS forecast'));
+  const estimates = level.estimateSources;
+  if (estimates.length) sources.push(t(estimates.length === 1 ? '{0} estimate' : '{0} estimates', estimates.join(' / ')));
+  const coverage = level.complete ? '' : t(' in available hours · {0}', relation);
+  return { value: level.complete ? relation : t('Partial coverage'), note: `${value}${coverage} · ${sources.join(' · ')}` };
 }
 
 function periodLabel(p) {
@@ -322,15 +325,17 @@ function periodLabel(p) {
 export function daily(data, state) {
   const models = selectedModels(data, state), periods = forecastPeriods(state.start, state.end);
   const blend = createSnowfallBlend(data, state.now, models);
+  const snowLevel = createDailySnowLevel(data, resortFor(data).elevationFt);
   const rows = periods.map(p => {
     const snow = forecastRange(models, p.start, p.end);
-    return { ...p, date: formatDate(p.calendarStart), snow, blendedIn: blend(p.start, p.end), liquid: forecastRange(models, p.start, p.end, 'precipIn') };
+    return { ...p, date: formatDate(p.calendarStart), snow, blendedIn: blend(p.start, p.end),
+      liquid: forecastRange(models, p.start, p.end, 'precipIn'), snowLevel: snowLevel(p.start, p.end) };
   });
   const maximum = Math.max(1, ...rows.map(p => p.blendedIn ?? 0));
   const dates = [...new Set(rows.map(p => p.date))];
   const weatherValue = (p, field) => rangeText(periodRange(models, p.start, p.end, field), '', 0, false);
-  const desktop = `<table class="live-table live-daily"><caption class="cloud-sr-only">${t('Day and night forecasts at {0}, Pacific time', escape(resortFor(data).name))}</caption><thead><tr><th scope="col">${t('Date')}</th><th scope="col">${t('Period')}</th><th scope="col" class="live-daily-snow-heading">${t('Snowfall range')}</th><th scope="col" class="live-daily-level-heading">${t('Snow level')}<br>${t('vs {0} ft · NWS', resortFor(data).elevationFt.toLocaleString('en-US'))}</th><th scope="col">${t('High temp')}<br>${weatherUnit('°F')}</th><th scope="col">${t('Liquid precip')}<br>${weatherUnit('in')}</th><th scope="col">${t('Wind')}<br>${t('mph')}</th><th scope="col">${t('Gust')}<br>${t('mph')}</th><th scope="col">${t('Cloud')}<br>%</th></tr></thead>${dates.map(date => `<tbody>${rows.filter(p => p.date === date).map((p, i, group) => {
-    const level = levelForPeriod(data,p), elapsed = (p.end-p.start)/HOUR;
+  const desktop = `<table class="live-table live-daily"><caption class="cloud-sr-only">${t('Day and night forecasts at {0}, Pacific time', escape(resortFor(data).name))}</caption><thead><tr><th scope="col">${t('Date')}</th><th scope="col">${t('Period')}</th><th scope="col" class="live-daily-snow-heading">${t('Snowfall range')}</th><th scope="col" class="live-daily-level-heading">${t('Snow level')}<br>${t('vs {0} ft', resortFor(data).elevationFt.toLocaleString('en-US'))}</th><th scope="col">${t('High temp')}<br>${weatherUnit('°F')}</th><th scope="col">${t('Liquid precip')}<br>${weatherUnit('in')}</th><th scope="col">${t('Wind')}<br>${t('mph')}</th><th scope="col">${t('Gust')}<br>${t('mph')}</th><th scope="col">${t('Cloud')}<br>%</th></tr></thead>${dates.map(date => `<tbody>${rows.filter(p => p.date === date).map((p, i, group) => {
+    const level = levelForPeriod(data, p.snowLevel), elapsed = (p.end-p.start)/HOUR;
     const daytimeHours = SNOW_CLOSE_HOUR - SNOW_OPEN_HOUR;
     const showDuration = p.partial || elapsed !== (p.kind === 'Night' ? 24 - daytimeHours : daytimeHours);
     const highTemperatureF = periodRange(models, p.start, p.end, 'temperatureF')?.max;
@@ -344,7 +349,7 @@ export function daily(data, state) {
     </td>`;
     return `<tr class="${p.kind === 'Night' ? 'live-night-row' : ''}">${i === 0 ? `<th class="live-daily-date" scope="rowgroup" rowspan="${group.length}">${formatDate(p.calendarStart, { month: undefined, day: undefined })}<small>${formatDate(p.calendarStart, { weekday: undefined })}</small></th>` : ''}<th class="live-daily-period" scope="row" title="${t('{0} · {1} Pacific', t(p.kind), periodTime)}"><span>${t(p.kind)}</span><small class="${showDuration ? '' : 'cloud-sr-only'}">${periodTime}</small>${showDuration ? `<small class="live-partial">${elapsed} ${t(elapsed===1?'hour':'hours')}${p.partial ? t(' · partial') : t(' · DST')}</small>` : ''}</th>${snowfallCell}<td class="live-daily-level"><strong>${escape(level.value)}</strong><small>${escape(level.note)}</small></td><td class="live-daily-temperature">${highTemperature}</td><td>${rangeText(p.liquid,'in',2,false)}</td><td>${weatherValue(p,'windMph')}</td><td>${weatherValue(p,'gustMph')}</td><td>${weatherValue(p,'cloudPct')}</td></tr>`;
   }).join('')}</tbody>`).join('')}</table>`;
-  return `${controls('daily',data,state)}${forecastStatus(data)}${sourceUsable(data,'nws') ? '' : snowLevelStatus(data)}${models.length ? '' : `<p class="live-empty">${t('No models selected. Choose models using the filter above; NWS snow level remains available.')}</p>`}<p class="forecast-table-hint">${t('Scroll horizontally to see all forecast fields.')}</p><div class="live-daily-desktop live-table-scroll" data-live-scroll="daily" tabindex="0" aria-label="${t('Full day and night forecast table, scroll horizontally')}">${desktop}</div><details id="daily-context" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary>${windowCaption(state, data)}<p class="live-caption">${t('Day 8 am–4 pm · Night 4 pm–8 am Pacific. Each night belongs to the date it ends. Bars show blended snowfall from the selected models. Ranges use models with full-period coverage.')}</p><p class="live-caption">${snowBlendMethod()}</p><p class="live-caption">${t('NWS snow level is compared with the {0} forecast point ({1} ft), not the resort base or observed snow conditions.', escape(t(resortFor(data).pointLabel)), resortFor(data).elevationFt.toLocaleString('en-US'))}</p><p class="live-caption">${t('Partial periods show only the labeled hours. Missing snowfall stays unavailable; it never becomes zero.')}</p>${sourceUsable(data,'nws') ? snowLevelStatus(data) : ''}</details>`;
+  return `${controls('daily',data,state)}${forecastStatus(data)}${sourceUsable(data,'nws') ? '' : snowLevelStatus(data)}${models.length ? '' : `<p class="live-empty">${t('No models selected. Choose snowfall models using the filter above.')}</p>`}<p class="forecast-table-hint">${t('Scroll horizontally to see all forecast fields.')}</p><div class="live-daily-desktop live-table-scroll" data-live-scroll="daily" tabindex="0" aria-label="${t('Full day and night forecast table, scroll horizontally')}">${desktop}</div><details id="daily-context" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary>${windowCaption(state, data)}<p class="live-caption">${t('Day 8 am–4 pm · Night 4 pm–8 am Pacific. Each night belongs to the date it ends. Bars show blended snowfall from the selected models. Ranges use models with full-period coverage.')}</p><p class="live-caption">${snowBlendMethod()}</p><p class="live-caption">${t('Snow level is compared with the {0} forecast point at {1} ft.', escape(t(resortFor(data).pointLabel)), resortFor(data).elevationFt.toLocaleString('en-US'))}</p><p class="live-caption">${t('Model estimates fill NWS gaps with HRRR + IFS when both cover the hour, ECMWF IFS at longer leads, and GFS when IFS data is unavailable.')}</p><p class="live-caption">${t('Partial periods show only the labeled hours. Missing snowfall stays unavailable; it never becomes zero.')}</p>${sourceUsable(data,'nws') ? snowLevelStatus(data) : ''}</details>`;
 }
 
 export function snowTimeline(data, state) {
