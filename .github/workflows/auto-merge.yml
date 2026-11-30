@@ -1,0 +1,109 @@
+name: Enable PR auto-merge
+on:
+  workflow_run:
+    workflows: [Open AI pull request, Cloud10 CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Open pull request number targeting main'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  select:
+    name: Find ready pull requests into main
+    if: >-
+      github.repository == 'zeroch/Cloud10SnowScam' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        (github.event.workflow_run.event == 'pull_request' ||
+         (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch != 'main') ||
+         (github.event.workflow_run.event == 'workflow_dispatch' &&
+          github.event.workflow_run.name == 'Open AI pull request'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo 'Enter a PR number.' >&2; exit 1; }
+            source="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          else
+            if [[ "$SOURCE_EVENT" == workflow_dispatch ]]; then
+              # The PR opener ran on main for an existing topic branch.
+              # Its run SHA identifies main, so reconcile the open PRs.
+              HEAD_SHA=
+            else
+              [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing upstream commit SHA.' >&2; exit 1; }
+            fi
+            source="repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100"
+          fi
+          prs=$(gh api --paginate --slurp "$source" | jq -c \
+            --arg repo "$GITHUB_REPOSITORY" --arg sha "$HEAD_SHA" '
+              flatten | map(select(.state == "open" and .draft == false and
+                .base.repo.full_name == $repo and .base.ref == "main" and
+                ($sha == "" or .head.sha == $sha) and .auto_merge == null)
+                | {number, sha: .head.sha})')
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  enroll:
+    name: 'Enable auto-merge for PR #${{ matrix.pr.number }}'
+    needs: select
+    if: needs.select.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.select.outputs.prs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: cloud10-auto-merge-${{ matrix.pr.number }}
+      cancel-in-progress: false
+    environment:
+      name: pr-auto-merge
+      deployment: false
+    steps:
+      - name: Create the repository's merge token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - name: Enable GitHub's protected squash merge
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR_NUMBER: ${{ matrix.pr.number }}
+          EXPECTED_HEAD: ${{ matrix.pr.sha }}
+        run: |
+          set -euo pipefail
+          eligible() {
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+              jq -r --arg sha "$EXPECTED_HEAD" --arg repo "$GITHUB_REPOSITORY" '
+                .state == "open" and .draft == false and .base.repo.full_name == $repo and
+                .base.ref == "main" and .head.sha == $sha and .auto_merge == null'
+          }
+          current=$(eligible)
+          [[ "$current" == true ]] || exit 0
+          if ! gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --auto --squash --match-head-commit "$EXPECTED_HEAD"; then
+            # A concurrent review, merge, or push can make this run obsolete.
+            current=$(eligible)
+            [[ "$current" == false ]] || exit 1
+          fi
