@@ -1,6 +1,6 @@
 import { depthNumber, depthThreshold, depthUnitName, displayLanguage, displayUnits, modelCountLabel, t, weatherUnit } from '/lib/i18n.mjs';
 import { formatDate, formatTime, localParts } from '/lib/time.mjs';
-import { snowAmount, snowRange, snowfallCoverageLabel } from '/lib/forecast.mjs';
+import { dailySnowRange, MIN_DAILY_SNOWFALL_IN, roundedDailySnowfall, roundedSnowfallBlock, snowRange, snowfallCoverageLabel } from '/lib/forecast.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
 const icon = (name, className = '') => `<img class="${className}" src="/clone/icons/phosphor/${name}.svg" width="20" height="20" alt="">`;
@@ -119,10 +119,10 @@ function conditionLabel(category, heavy) {
 }
 
 function dayDescription(row, day, heavy) {
-  const amount = snowfallCoverageLabel(day) || timelineUnit(snowAmount(day.blendedIn));
+  const amount = snowfallCoverageLabel(day) || timelineUnit(roundedDailySnowfall(day.blendedIn));
   return [row.resort.name, formatDate(day.calendarStart),
     amount, conditionLabel(day.category, heavy), modelCountLabel(day.contributingCount),
-    day.count > 1 && t('Model range: {0}', snowRange(day)),
+    day.count > 1 && t('Model range: {0}', dailySnowRange(day)),
     row.source?.status === 'stale' && t('Stale forecast')].filter(Boolean).join(' · ');
 }
 
@@ -171,24 +171,24 @@ function timelineResort(row, board, selectedDay) {
   const point = t('{0} · {1} ft', t(resort.pointLabel), resort.elevationFt.toLocaleString('en-US'));
   const shortName = resort.id === 'crystalmountain' && displayLanguage === 'en' ? 'Crystal Mtn' : resort.name;
   const blocks = row.blocks.map((block, blockIndex) => {
-    const available = block.blendedIn !== null;
-    const amount = snowAmount(block.blendedIn);
+    const { total, modelRange } = roundedSnowfallBlock(block, row.days);
+    const available = total !== null;
     const coverage = snowfallCoverageLabel(block);
-    const subtotal = [rangeLabel(block), available && timelineUnit(amount), coverage,
+    const subtotal = [rangeLabel(block), available && timelineUnit(total), coverage,
       conditionLabel(block.category, board.heavy), modelCountLabel(block.contributingCount),
-      block.count > 1 && t('Model range: {0}', snowRange(block))].filter(Boolean).join(' · ');
+      modelRange && t('Model range: {0}', modelRange)].filter(Boolean).join(' · ');
     const days = row.days.slice(blockIndex * 5, (blockIndex + 1) * 5).map((day, offset) => {
       const index = blockIndex * 5 + offset;
       const selected = selectedDay?.resortId === resort.id && selectedDay.index === index;
       const description = dayDescription(row, day, board.heavy);
       return `<button type="button" class="timeline-day" id="${dayKey(row, index)}" data-timeline-day="${index}" data-timeline-resort="${resort.id}" data-category="${day.category}" data-available="${day.blendedIn !== null}" aria-controls="timeline-day-detail" aria-expanded="${selected}" aria-label="${escape(description)}" title="${escape(description)}">
         <span aria-hidden="true" class="timeline-bar-track" style="--timeline-bar-height:${day.fraction * 100}%">
-          <span class="timeline-bar"></span><span class="timeline-day-value">${day.blendedIn === null ? '—' : snowAmount(day.blendedIn)}</span>
+          <span class="timeline-bar"></span><span class="timeline-day-value">${roundedDailySnowfall(day.blendedIn) ?? '—'}</span>
         </span>
       </button>`;
     }).join('');
     return `<div class="timeline-range" data-timeline-range="${blockIndex + 1}">
-      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${available ? escape(shortDepth(amount)) + (coverage ? '*' : '') : '—'}</span></p>
+      <p class="timeline-total" data-category="${block.category}" title="${escape(subtotal)}"><span class="compare-sr-only">${escape(subtotal)}</span><span aria-hidden="true">${available ? escape(shortDepth(total)) + (coverage ? '*' : '') : '—'}</span></p>
       <div class="timeline-slots">${days}</div>
     </div>`;
   }).join('');
@@ -253,7 +253,7 @@ function renderTimeline(board, selectedDay) {
       </ul>
       <p>${t('Full bar at {0}', depthThreshold(board.maximum))}</p>
       <p class="timeline-window">${t('Each date includes the previous night, from 4 pm the previous day to 4 pm that day, Pacific time.')} ${t('A dash marks incomplete snowfall coverage.')}</p>
-      <p class="timeline-window">${t('Each daily bar rounds up. Five-day totals add the unrounded amounts and round up once.')}${hasPartialTotal ? ' ' + t('An asterisk marks a subtotal for the available days.') : ''}</p>
+      <p class="timeline-window">${t('Daily amounts under {0} show as zero. Other daily amounts round up. Five-day totals add the displayed daily amounts.', depthThreshold(MIN_DAILY_SNOWFALL_IN))}${hasPartialTotal ? ' ' + t('An asterisk marks a subtotal for the available days.') : ''}</p>
     </div>
   </section>
   <div class="compare-foot timeline-foot">

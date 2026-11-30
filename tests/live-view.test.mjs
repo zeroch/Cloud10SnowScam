@@ -386,16 +386,23 @@ test('resort Today and its 15-day chart show the same Monday snowfall total', ()
   assert.match(today, /Still expected to fall[\s\S]*?12:30 PM–4:00 PM · Mon, Nov 30 PT/);
 
   const chart = view.extendedOutlook(snapshot, current);
-  assert.match(chart, /Days 1–5<\/span>\s*<strong>5/);
+  assert.match(chart, /Days 1–5<\/span>\s*<strong>4/);
   assert.match(chart, /aria-label="Nov 30: 4 inches/);
-  assert.match(chart, /aria-label="Dec 1: 1 inch/);
+  assert.match(chart, /aria-label="Dec 1: 0 inches/);
   assert.match(chart, /4 pm the previous day to 4 pm/);
 
   for (const model of snapshot.models) model.points = model.points.filter(point => point.time >= Date.parse('2026-11-30T08:00Z'));
   assert.match(view.summary(snapshot, current), /<h3>Full-day snowfall estimate<\/h3>\s*<p[^>]*>Incomplete snowfall coverage<\/p>/);
   const partial = view.extendedOutlook(snapshot, current);
   assert.match(partial, /aria-label="Nov 30: Incomplete snowfall coverage/);
-  assert.match(partial, /Days 1–5<\/span>\s*<strong>1<small> in<\/small><\/strong>\s*<small>4 of 5 days available/);
+  assert.match(partial, /Days 1–5<\/span>\s*<strong>0<small> in<\/small><\/strong>\s*<small>4 of 5 days available/);
+
+  const light = mondaySnowfallFixture().stevenspass.data;
+  const firstHour = Date.parse('2026-11-30T01:00Z');
+  for (const model of light.models) {
+    for (const point of model.points) point.snowIn = point.time === firstHour ? .2999 : 0;
+  }
+  assert.match(view.summary(light, current), /<h3>Full-day snowfall estimate<\/h3>\s*<p[^>]*><strong>0<\/strong>/);
 });
 
 test('resort Today leads with reported zero by day and keeps the next opening forecast in Details', () => {

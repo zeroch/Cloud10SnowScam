@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as forecast from '../src/forecast.mjs';
 import * as time from '../src/time.mjs';
 import { forecastRequestUrl } from '../src/provider-core.mjs';
+import { setDisplayUnits } from '../src/i18n.mjs';
 
 const H = 3_600_000;
 const NOW = Date.parse('2026-11-03T20:30:00Z'); // Nov 3, 12:30 Pacific
@@ -82,7 +83,8 @@ test('a saved snapshot missing the preceding night keeps the available days in t
   assert.equal(blocks[1].coveredDays, 5);
 });
 
-test('partial subtotals and model ranges sum unrounded snowfall across the same available days', () => {
+test('partial subtotals sum the displayed daily snowfall for the same available days as the model range', ctx => {
+  ctx.after(() => setDisplayUnits({}));
   const models = [
     makeModel('a', 400, i => i % 24 === 0 ? [0, .4, 99, .4, .3, 1][i / 24] ?? 0 : 0),
     makeModel('b', 400, i => i % 24 === 0 ? [0, .6, 99, .6, .5, 1][i / 24] ?? 0 : 0),
@@ -93,13 +95,29 @@ test('partial subtotals and model ranges sum unrounded snowfall across the same 
   assert.deepEqual(days.slice(0, 5).map(day => day.blendedIn), [.5, null, .5, .4, 1]);
   assert.equal(block.coveredDays, 4);
   assert.equal(block.blendedIn, 2.4);
-  assert.equal(forecast.snowAmount(block.blendedIn), '3');
   assert.deepEqual([block.min, block.max, block.count, block.contributingCount], [2.1, 2.7, 2, 3]);
   assert.deepEqual(block.models.map(model => [model.covered, model.expected]), [[96, 96], [96, 96], [24, 96]]);
+  assert.deepEqual(forecast.roundedSnowfallBlock(block, days), { total: 4, modelRange: '4 in' });
 
-  const missing = forecast.fifteenDayForecast({ models: [] }, NOW).blocks[0];
+  setDisplayUnits({ depth: 'cm' });
+  assert.deepEqual(forecast.roundedSnowfallBlock(block, days), { total: 9, modelRange: '8–9 cm' });
+
+  const unavailable = forecast.fifteenDayForecast({ models: [] }, NOW);
+  const [missing] = unavailable.blocks;
   assert.equal(missing.coveredDays, 0);
   assert.equal(missing.blendedIn, null);
+  assert.deepEqual(forecast.roundedSnowfallBlock(missing, unavailable.days), { total: null, modelRange: null });
+});
+
+test('daily forecasts use a strict 0.3-inch cutoff before rounding in either display unit', ctx => {
+  ctx.after(() => setDisplayUnits({}));
+  const forecasts = [null, 0, .2999, .3, 1.01];
+  const amounts = () => forecasts.map(value => forecast.roundedDailySnowfall(value));
+  assert.deepEqual(amounts(), [null, 0, 0, 1, 2]);
+  assert.equal(forecast.dailySnowRange({ min: .1, max: .29 }), '0 in');
+  setDisplayUnits({ depth: 'cm' });
+  assert.deepEqual(amounts(), [null, 0, 0, 1, 3]);
+  assert.equal(forecast.roundedDailySnowfall(.4, 'in'), 1);
 });
 
 test('forecast provider also requests past UTC dates for the preceding night', () => {

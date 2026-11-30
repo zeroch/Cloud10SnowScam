@@ -6,6 +6,7 @@ import {
   COMPARISON_DAYS, METRICS, forecastRange, createSnowfallBlend, SNOW_BLEND, forecastPeriods, forecastBins, intervalTotal,
   tomorrowForecast, resortSnowfallForecast, horizonForecast, fifteenDayForecast,
   personalSnowQuality, snowAmount, snowRange, snowfallCoverageLabel, comparisonSeries,
+  MIN_DAILY_SNOWFALL_IN, roundedDailySnowfall, dailySnowRange, roundedSnowfallBlock,
 } from '/lib/forecast.mjs';
 
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -104,35 +105,35 @@ export function extendedOutlook(data, state) {
   const maximum = Math.max(0, ...days.map(day => day.blendedIn ?? 0));
   const status = sourceState(data, 'forecast') === 'stale' ? t('Saved forecast · update overdue') : usable ? t('Weighted snowfall forecast') : t('Forecast unavailable');
   const blockMarkup = blocks.map(block => {
-    const available = block.blendedIn !== null;
+    const { total, modelRange } = roundedSnowfallBlock(block, days);
+    const available = total !== null;
     const coverage = snowfallCoverageLabel(block);
     const models = block.contributingCount ? modelCountLabel(block.contributingCount) : t('No models');
-    const spread = block.count > 1 ? t(' · {0} range', snowRange(block)) : '';
+    const spread = modelRange ? t(' · {0} range', modelRange) : '';
     const detail = available ? [coverage, models + spread].filter(Boolean).join(' · ') : coverage;
     return `<div class="mountain-block">
       <span>${t('Days {0}–{1}', block.firstDay, block.lastDay)}</span>
-      <strong>${available ? `${escape(snowAmount(block.blendedIn))}<small> ${weatherUnit('in')}</small>` : '—'}</strong>
+      <strong>${available ? `${escape(total)}<small> ${weatherUnit('in')}</small>` : '—'}</strong>
       <small>${escape(detail)}</small>
     </div>`;
   }).join('');
   const dayMarkup = days.map((day, index) => {
-    const available = day.blendedIn !== null;
+    const amount = roundedDailySnowfall(day.blendedIn);
+    const available = amount !== null;
     let accumulation = 'none';
     if (day.blendedIn > heavySnowIn) {
       accumulation = 'heavy';
-    } else if (day.blendedIn > 0) {
+    } else if (amount > 0) {
       const level = summarizeSnowLevel(snowLevels, day.start, day.end);
       accumulation = level.complete && level.max < forecastElevation ? 'wet' : 'snow';
     }
-    const amount = snowAmount(day.blendedIn);
     const label = index === 0 ? t('Today') : formatDate(day.calendarStart, { weekday: 'short', month: undefined, day: undefined });
     const date = formatDate(day.calendarStart, { weekday: undefined });
-    const spread = day.count > 1 ? snowRange(day) : '';
+    const spread = day.count > 1 ? dailySnowRange(day) : '';
     const wetNote = accumulation === 'wet' ? t(', snow level stays below forecast elevation') : '';
     const description = `${date}: ${available ? t('{0}, {1}{2}{3}', t('{0} {1}', amount, depthUnitName(amount)), modelCountLabel(day.contributingCount), spread ? t(', model range {0}', spread) : '', wetNote) : snowfallCoverageLabel(day)}`;
-    const minimum = snowAmount(day.min), maximumValue = snowAmount(day.max);
-    const range = spread ? `${minimum}${minimum === maximumValue ? '' : '–' + maximumValue}` : '';
-    const height = day.blendedIn > 0 ? Math.max(3, Math.round(day.blendedIn / maximum * 100)) : 0;
+    const range = day.count > 1 ? dailySnowRange(day, false) : '';
+    const height = amount > 0 ? Math.max(3, Math.round(day.blendedIn / maximum * 100)) : 0;
     return `<li class="mountain-day" data-accumulation="${accumulation}" aria-label="${escape(description)}">
       <span class="mountain-bar-track">
         <span class="mountain-day-amount">${available ? escape(amount) : '—'}</span>
@@ -159,7 +160,7 @@ export function extendedOutlook(data, state) {
       <li data-accumulation="heavy">${t('Over {0} before rounding', depthThreshold(heavySnowIn))}</li>
     </ul>
     <p class="mountain-footnote">${t('Each date includes the previous night, from 4 pm the previous day to 4 pm that day, Pacific time.')} ${t('A dash marks incomplete snowfall coverage.')}</p>
-    <p class="mountain-footnote">${t('Each daily bar rounds up. Five-day totals add the unrounded amounts and round up once.')} ${t('Model ranges use models that cover every included day.')}</p>
+    <p class="mountain-footnote">${t('Daily amounts under {0} show as zero. Other daily amounts round up. Five-day totals add the displayed daily amounts.', depthThreshold(MIN_DAILY_SNOWFALL_IN))} ${t('Model ranges use models that cover every included day.')}</p>
     <details id="extended-blend-method" class="forecast-context live-preserve-details"><summary>${t('How snowfall is blended')}</summary><p>${snowBlendMethod()}</p></details>
     ${forecastStatus(data)}
   </article>`;
@@ -461,10 +462,10 @@ function resortSnowfallCard(data, state) {
   const { now } = state;
   const { daily, daytime, remaining, opening } = resortSnowfallForecast(data, now);
   const dailyStatus = [snowfallCoverageLabel(daily),
-    daily.count > 1 && t('Model range: {0}', snowRange(daily)),
+    daily.count > 1 && t('Model range: {0}', dailySnowRange(daily)),
     daily.blendedIn !== null && remaining.forecastState === 'stale' && t('Saved forecast · update overdue'),
   ].filter(Boolean).join(' · ');
-  const fullDay = resortSnowfallMetric(t('Full-day snowfall estimate'), daily.blendedIn === null ? null : snowAmount(daily.blendedIn),
+  const fullDay = resortSnowfallMetric(t('Full-day snowfall estimate'), roundedDailySnowfall(daily.blendedIn),
     snowfallWindow(daily.start, daily.end), dailyStatus);
   const station = MORNING_RESORTS[resortFor(data).id].station;
   const reported = data.morning?.station;

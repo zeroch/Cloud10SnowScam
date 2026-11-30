@@ -1,4 +1,4 @@
-import { t, convertWeather, depthNumber, depthThreshold, overnightTarget, weatherUnit } from './i18n.mjs';
+import { t, convertWeather, depthNumber, depthThreshold, displayUnits, overnightTarget, weatherUnit } from './i18n.mjs';
 import { HOUR, localParts, localDayStart, snowfallDayWindow, nightWindow, formatTime } from './time.mjs';
 import { finite, summarizeSnowLevel } from './conditions.mjs';
 import { MODELS, snowLevelBands } from './config.mjs';
@@ -128,7 +128,7 @@ export function fifteenDayForecast(data, now) {
     const day = snowfallDayWindow(now, index);
     return { ...day, ...summarizeSnowfall(models, blend, day.start, day.end) };
   });
-  // Sum the hourly values across the whole block before the display rounds.
+  // Keep the unrounded totals and coverage for analysis and model comparisons.
   const blocks = [[0, 4], [5, 9], [10, 14]].map(([first, last]) => {
     const start = days[first].start, end = days[last].end;
     const blockDays = days.slice(first, last + 1);
@@ -209,11 +209,42 @@ export function snowAmount(value) {
   return finite(value) && value >= 0 ? String(Math.ceil(convertWeather(value, 'in'))) : t('Unavailable');
 }
 
+function formatSnowRange(min, max, withUnit = true) {
+  const span = min === max ? String(min) : `${min}–${max}`;
+  return withUnit ? t('{0} {1}', span, weatherUnit('in')) : span;
+}
+
 export function snowRange(range, withUnit = true) {
   if (!finite(range?.min) || !finite(range?.max) || range.min < 0 || range.max < range.min) return t('Unavailable');
-  const min = snowAmount(range.min), max = snowAmount(range.max);
-  const span = min === max ? min : min + '–' + max;
-  return withUnit ? t('{0} {1}', span, weatherUnit('in')) : span;
+  return formatSnowRange(snowAmount(range.min), snowAmount(range.max), withUnit);
+}
+
+export const MIN_DAILY_SNOWFALL_IN = 0.3;
+
+export function roundedDailySnowfall(value, unit = displayUnits.depth) {
+  if (!finite(value) || value < 0) return null;
+  if (value < MIN_DAILY_SNOWFALL_IN) return 0;
+  return Math.ceil(convertWeather(value, 'in', { depth: unit }));
+}
+
+export function dailySnowRange(range, withUnit = true) {
+  const min = roundedDailySnowfall(range?.min), max = roundedDailySnowfall(range?.max);
+  if (min === null || max === null || range.max < range.min) return t('Unavailable');
+  return formatSnowRange(min, max, withUnit);
+}
+
+export function roundedSnowfallBlock(block, days) {
+  const included = days.slice(block.firstDay - 1, block.lastDay).filter(day => day.blendedIn !== null);
+  if (!included.length) return { total: null, modelRange: null };
+  const total = included.reduce((sum, day) => sum + roundedDailySnowfall(day.blendedIn), 0);
+  // Daily and block summaries preserve model order. Round each complete model
+  // over the same dates used by the displayed blend.
+  const modelTotals = [];
+  for (const [index, model] of block.models.entries()) {
+    if (model.complete) modelTotals.push(included.reduce((sum, day) => sum + roundedDailySnowfall(day.models[index].total), 0));
+  }
+  const modelRange = modelTotals.length > 1 ? formatSnowRange(Math.min(...modelTotals), Math.max(...modelTotals)) : null;
+  return { total, modelRange };
 }
 
 export function snowfallCoverageLabel({ blendedIn, contributingCount, coveredDays, firstDay, lastDay }) {

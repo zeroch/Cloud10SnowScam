@@ -20,12 +20,13 @@ test('15-day view shows full and partial model coverage without creating snowfal
   const d = data(RESORTS[0]); d.models[0].points.splice(24 * 7);
   const html = view.extendedOutlook(d, { now: NOW });
   assert.match(html, /15.day snowfall/i);
-  assert.match(html, /Days 1–5<\/span>\s*<strong>2<small> in<\/small>/);
-  assert.match(html, /Days 6–10<\/span>\s*<strong>1<small> in<\/small><\/strong>\s*<small>1 of 5 days available/);
+  assert.match(html, /Days 1–5<\/span>\s*<strong>0<small> in<\/small>/);
+  assert.match(html, /Days 6–10<\/span>\s*<strong>0<small> in<\/small><\/strong>\s*<small>1 of 5 days available/);
   assert.match(html, /Days 11–15<\/span>\s*<strong>—<\/strong>\s*<small>Forecast unavailable/);
-  assert.match(html, /class="mountain-day-amount">1<\/span>/);
+  assert.match(html, /class="mountain-day-amount">0<\/span>/);
   assert.match(html, /4 pm the previous day to 4 pm/);
-  assert.match(html, /Five-day totals add the unrounded amounts and round up once/);
+  assert.match(html, /Daily amounts under 0\.3 in show as zero/);
+  assert.match(html, /Five-day totals add the displayed daily amounts/);
   assert.match(html, /class="mountain-day-models">1 model</);
   assert.match(html, /id="fifteen-day-timeline"[^>]*tabindex="0"/);
   assert.doesNotMatch(html, /NaN|undefined/);

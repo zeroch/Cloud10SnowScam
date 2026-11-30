@@ -52,15 +52,16 @@ test('the blend retains unrounded totals, uses a strict seven-inch threshold, an
   assert.equal(row.blocks[0].blendedIn, 21.21);
 });
 
-test('Monday includes Sunday night and rounds the five-day comparison subtotal once', () => {
+test('Monday includes Sunday night and the comparison subtotal adds the rounded days', () => {
   const board = timeline(mondaySnowfallFixture(), MONDAY_NOW);
   const row = board.rows[0];
   assert.deepEqual(row.days.slice(0, 2).map(day => [day.blendedIn, day.min, day.max]), [[3.7, 3.7, 3.7], [.2, .2, .2]]);
   assert.deepEqual([row.blocks[0].blendedIn, row.blocks[0].min, row.blocks[0].max], [4.3, 4.3, 4.3]);
   const html = renderComparison(board);
-  assert.match(html, /Days 1–5 · 5 inches/);
+  assert.match(html, /Days 1–5 · 4 inches/);
   assert.match(html, /Mon, Nov 30 · 4 inches/);
-  assert.match(html, /Tue, Dec 1 · 1 inch/);
+  assert.match(html, /Tue, Dec 1 · 0 inches/);
+  assert.equal(row.days[1].fraction, 0);
   const detail = renderTimelineDetail(board, { resortId: row.resort.id, index: 0 });
   assert.match(detail, /Sun, Nov 29 4:00 PM PT → Mon, Nov 30 4:00 PM PT/);
 });
@@ -129,7 +130,7 @@ test('the 15-day view renders one date axis and localized units at an equivalent
     assert.match(translated, /第 6 至 10 天/);
     assert.match(translated, /class="timeline-observed-label">测雪板<\/span>/);
     assert.match(translated, /25\.4 厘米/);
-    assert.match(translated, /39\s?厘米/);
+    assert.match(translated, /40\s?厘米/);
     const heights = page => [...page.matchAll(/--timeline-bar-height:([\d.]+)%/g)].map(match => match[1]);
     assert.equal(heights(html).length, 60);
     assert.deepEqual(heights(translated), heights(html));
