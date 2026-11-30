@@ -378,6 +378,7 @@ export default {
   "Super snow": "强降雪",
   "Snow type uses the median snow level and forecast precipitation. Super snow is more than {0} of blended snowfall in the snow band.": "降水类型依据降雪高度中位数和预报降水量判断。降雪档内的加权降雪量超过 {0} 时标为强降雪。",
   "Snow level shows the median of the hours with data. Blue below {0} ft, purple for wet from {0} to {1} ft, and green above {1} ft.": "降雪高度采用有数据时段的中位数。低于 {0} 英尺为蓝色，{0} 至 {1} 英尺为紫色（湿雪），高于 {1} 英尺为绿色。",
+  "Wind, gusts, and cloud cover show the most common whole-number reading for each period. Ties use the median.": "每个时段的风速、阵风和云量显示最常见的整数读数。出现并列时显示中位数。",
   "Partial periods show only the labeled hours. Missing snowfall stays unavailable; it never becomes zero.": "部分时段仅统计标注的小时数。缺失的降雪数据保留为未知。",
   " in": " 英寸",
   " · {0} hour": " · {0} 小时",
