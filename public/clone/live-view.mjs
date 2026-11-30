@@ -179,7 +179,7 @@ export function morningConditions(data) {
   const fetchedAt = source('wsdot')?.fetchedAt;
   return `<article class="mountain-panel mountain-conditions" aria-labelledby="morning-heading"><div class="mountain-panel-heading"><div><p class="mountain-eyebrow">${t('BEFORE YOU GO')}</p><h2 id="morning-heading">${t('Mountain &amp; road conditions')}</h2></div><span class="mountain-heading-tag">${t('Observations')}</span></div><div class="mountain-condition-grid"><section class="mountain-observation"><div class="mountain-condition-title"><span class="mountain-condition-icon" aria-hidden="true">✳</span><div><h3>${t('Nearby station · {0}', escape(station.name))}</h3><p>${t('NWAC · {0} ft', station.elevationFt.toLocaleString('en-US'))}</p></div></div><div class="mountain-readings">
       <div class="mountain-reading-wide">
-        <span>${t('NWAC snow-board accumulation')}</span>${reading(station.depthGain24h, 'in', {
+        <span>${t('24H Snow')}</span>${reading(station.depthGain24h, 'in', {
           format: depthNumber, unavailable: t('No usable 24h snow-depth record'), freshLabel: t('24h estimate'),
         })}
       </div>
@@ -465,7 +465,7 @@ function resortSnowfallCard(data, state) {
       ? t('24h estimate · as of {0}', observedTime)
       : `${t('Stale reading')} · ${observedTime}`;
   }
-  const report = resortSnowfallMetric(t('NWAC snow-board accumulation'), available ? depthNumber(estimate.value) : null,
+  const report = resortSnowfallMetric(`<strong>${t('24H Snow')}</strong>`, available ? depthNumber(estimate.value) : null,
     estimatePeriod, available ? '' : t('No recent 24h estimate'));
   const { blendedIn } = remaining.estimate;
   const { min, max, count } = remaining.snow;
