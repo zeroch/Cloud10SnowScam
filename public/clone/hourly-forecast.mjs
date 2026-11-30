@@ -59,13 +59,13 @@ export function renderHourlyForecast(data, state) {
     const { value, attrs = '' } = cell(h);
     return `<td${headers[i].beginsDay && i ? ' class="hourly-midnight"' : ''}${attrs}>${value}</td>`;
   }).join('')}</tr>`;
-  const levelCell = h => {
-    const delta = h.snowLevelFt - Math.round(data.resort.elevationFt);
+  const levelCell = (feet, band) => {
+    const delta = feet - Math.round(data.resort.elevationFt);
     let relative = t('At {0} elevation', point);
     if (delta < 0) relative = t('{0} ft below {1}', number(-delta), point);
     if (delta > 0) relative = t('{0} ft above {1}', number(delta), point);
-    const label = h.snowLevelFt === null ? t('Snow level unavailable') : t('{0} ft, {1}', number(h.snowLevelFt), relative);
-    return { value: number(h.snowLevelFt), attrs: ` data-level-band="${h.levelBand}" aria-label="${label}" title="${label}"` };
+    const label = feet === null ? t('Snow level unavailable') : t('{0} ft, {1}', number(feet), relative);
+    return { value: number(feet), attrs: ` data-level-band="${band}" aria-label="${label}" title="${label}"` };
   };
   const keyConditions = ['snow', 'rain', 'cloudy', 'partly-cloudy-day', 'sunny', 'clear'];
   const keyIcons = new Set(keyConditions.map(condition => conditions[condition][0]));
@@ -90,6 +90,7 @@ export function renderHourlyForecast(data, state) {
   };
   const weatherSource = t('Weather and snowfall from {0}', sourceLabel('forecast', 'ECMWF'));
   const levelSource = t('Grid snow level from {0}, rounded to 100 ft', sourceLabel('nws', 'NWS'));
+  const estimatedLevelSource = t('Snow level estimate uses an equal blend of {0} wet-bulb temperatures.', sourceLabel('forecast', 'HRRR + IFS'));
   const levelCadence = intervalHours ? ' · ' + t('{0}-hour intervals', intervalHours) : '';
   const staleModel = data.sources?.some(s => s.id === 'forecast' && s.status === 'stale');
   const totalCaption = staleModel ? t('36-hour snowfall · stale forecast') : t('36-hour snowfall');
@@ -109,7 +110,8 @@ export function renderHourlyForecast(data, state) {
             value: h.temperatureF === null ? '—' : Math.round(convertWeather(h.temperatureF, '°F')),
           }))}
           ${row('Snowfall', depthUnit, h => ({ value: snow(h.snowIn) }))}
-          ${row('Snow level', t('ft'), levelCell)}
+          ${row('Estimated snow level', t('ft'), h => levelCell(h.estimatedSnowLevelFt, h.estimatedLevelBand))}
+          ${row('NWS snow level', t('ft'), h => levelCell(h.snowLevelFt, h.levelBand))}
           ${row('Wind', t('mph'), h => ({ value: number(h.windMph, 1) }))}
           ${row('Cloud cover', '%', h => ({ value: number(h.cloudPct) + (h.cloudPct === null ? '' : `<meter min="0" max="100" value="${h.cloudPct}" aria-hidden="true"></meter>`) }))}
         </tbody>
@@ -120,7 +122,8 @@ export function renderHourlyForecast(data, state) {
         <button type="button" id="hourly-earlier" aria-controls="hourly-grid" aria-label="${t('Previous six hours')}" disabled>←</button>
         <span role="status" class="hourly-position">${positionLabel(0, hours.length)}</span>
         <button type="button" id="hourly-later" aria-controls="hourly-grid" aria-label="${t('Next six hours')}">→</button>
-      </div><small id="hourly-source">${weatherSource} · ${levelSource}${levelCadence}<br>${t('The rain–snow line can vary across nearby slopes and passes.')}</small></div>
+      </div><small id="hourly-source">${weatherSource} · ${levelSource}${levelCadence}<br>
+        ${estimatedLevelSource} ${t('The rain–snow line can vary across nearby slopes and passes.')}</small></div>
       <div class="hourly-key"><strong>${t('Bands before rounding')} (${t('ft')}) · ${point} ${number(data.resort.elevationFt)}</strong>${levelKey}</div>
       <div class="hourly-key"><strong>${t('Icon key')}</strong>${weatherKey}</div>
     </div>

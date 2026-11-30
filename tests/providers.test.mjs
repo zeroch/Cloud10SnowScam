@@ -10,7 +10,9 @@ test('the provider requests enough data for 120 future hours at any UTC hour', (
   assert.ok(Number(url.searchParams.get('forecast_days')) * 24 - 24 >= 120);
   assert.equal(url.searchParams.get('timezone'), 'UTC');
   assert.equal(url.searchParams.get('elevation'), '1463.04');
-  assert.ok(url.searchParams.get('hourly').split(',').includes('cloud_cover'));
+  const hourly = url.searchParams.get('hourly').split(',');
+  assert.ok(hourly.includes('cloud_cover'));
+  assert.ok(hourly.includes('wet_bulb_temperature_2m'));
 });
 
 test('forecast cloud cover is optional and invalid percentages are not shown', async () => {
@@ -19,6 +21,18 @@ test('forecast cloud cover is optional and invalid percentages are not shown', a
   data.hourly_units.cloud_cover_gfs_global = '%';
   const points = providers.parseForecast(data).models.find(m => m.id === 'gfs_global').points;
   assert.equal(points[0].cloudPct, 78); assert.equal(points[1].cloudPct, null);
+});
+
+test('wet-bulb temperature is optional and retains valid Fahrenheit values for the estimate', async () => {
+  const data = JSON.parse(await fixture('forecast.json'));
+  const field = 'wet_bulb_temperature_2m_ecmwf_ifs025';
+  data.hourly[field] = [0, -2.3, null, '27', 131];
+  data.hourly_units[field] = '°F';
+  const points = () => providers.parseForecast(data).models.find(m => m.id === 'ecmwf_ifs025').points;
+  assert.deepEqual(points().slice(0, 6).map(p => p.wetBulbF ?? null), [0, -2.3, null, null, null, null]);
+  data.hourly_units[field] = '°C';
+  assert.equal(points()[0].wetBulbF ?? null, null);
+  assert.ok(Number.isFinite(points()[0].temperatureF));
 });
 
 test('real Brooks payload preserves temperatures and rejects invalid seasonal snow', async () => {

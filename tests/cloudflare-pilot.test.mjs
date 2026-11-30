@@ -19,6 +19,11 @@ for (const [field, values] of Object.entries(forecast.hourly)) {
     forecast.hourly_units[shortRange] = forecast.hourly_units[field];
   }
 }
+for (const [id, value, length] of [['ecmwf_ifs025', 30.9, 384], ['gfs_hrrr', 34.9, 48]]) {
+  const field = 'wet_bulb_temperature_2m_' + id;
+  forecast.hourly_units[field] = '°F';
+  forecast.hourly[field] = forecast.hourly.time.map((_, i) => i < length ? value : null);
+}
 const request = path => new Request('https://pilot.example' + path);
 
 function database(t) {
@@ -85,6 +90,8 @@ test('a compact night produces the same live advice and the complete 384-hour da
   for (const now of [start, start + 8 * halfHour, start + 2 * 86400000, start + 20 * 86400000]) {
     const data = await (await serve(request('/api/dashboard'), db, now)).json();
     assert.deepEqual(data.models, expected);
+    assert.equal(data.models.find(model => model.id === 'ecmwf_ifs025').points[0].wetBulbF, 30.9);
+    assert.equal(data.models.find(model => model.id === 'gfs_hrrr').points[0].wetBulbF, 34.9);
     assert.deepEqual(data.advice, buildAdvice({ ...data, models: expected }, now));
   }
   // A snapshot created by the initial deployed version remains readable.

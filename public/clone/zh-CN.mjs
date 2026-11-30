@@ -25,6 +25,8 @@ export default {
   "Hours {0}–{1} of {2}": "第 {0}–{1} 小时，共 {2} 小时",
   "Weather and snowfall from {0}": "天气和降雪量来自 {0}",
   "Grid snow level from {0}, rounded to 100 ft": "降雪高度采用 {0} 网格预报，四舍五入到百英尺",
+  "Estimated snow level": "估算降雪高度",
+  "Snow level estimate uses an equal blend of {0} wet-bulb temperatures.": "降雪高度估算采用 {0} 湿球温度的等权平均值。",
   "The rain–snow line can vary across nearby slopes and passes.": "附近山坡和山口的雨雪分界高度可能不同。",
   "Bands before rounding": "按取整前的高度分色",
   "{0}-hour intervals": "每 {0} 小时一档",

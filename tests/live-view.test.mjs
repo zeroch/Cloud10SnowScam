@@ -39,7 +39,7 @@ test('hourly card groups dates at local midnight, including both daylight-saving
     assert.deepEqual([...html.matchAll(/scope="colgroup" colspan="(\d+)"/g)].map(m => Number(m[1])), expected);
     assert.equal(new Set([...html.matchAll(/<time datetime="([^"]+)"/g)].map(m => m[1])).size, 36);
     assert.match(html, /class="hourly-total"><strong>—<\/strong>/);
-    assert.equal(html.match(/data-level-band="missing"/g).length, 36);
+    assert.equal(html.match(/data-level-band="missing"/g).length, 72);
     if (expected[1] === 25) {
       assert.match(html, /1 AM PDT/);
       assert.match(html, /1 AM PST/);
@@ -69,7 +69,8 @@ test('hourly snow-level cells and tooltips round to 100 ft while colors use the 
   const feet = [3287, 2768, 2801, 2849.75, 868.68 * (1 / 0.3048), 5100, 5101, 0];
   const snowLevels = feet.map((feet, i) => ({ start: now + i * H, end: now + (i + 1) * H, feet }));
   const html = renderHourlyForecast({ resort: RESORT, models: [], snowLevels }, { now });
-  const cells = [...html.matchAll(/<td[^>]*data-level-band="([^"]+)" aria-label="([^"]+)" title="([^"]+)">([^<]+)<\/td>/g)];
+  const nws = html.split('</tr>').find(row => row.includes('NWS snow level<small>ft</small>'));
+  const cells = [...nws.matchAll(/<td[^>]*data-level-band="([^"]+)" aria-label="([^"]+)" title="([^"]+)">([^<]+)<\/td>/g)];
   assert.deepEqual(cells.slice(0, 9).map(m => [m[1], m[4]]), [
     ['neutral', '3,300'], ['blue', '2,800'], ['neutral', '2,800'], ['neutral', '2,800'],
     ['neutral', '2,900'], ['purple', '5,100'], ['green', '5,100'], ['blue', '0'], ['missing', '—'],
@@ -77,6 +78,21 @@ test('hourly snow-level cells and tooltips round to 100 ft while colors use the 
   assert.equal(cells[0][2], '3,300 ft, 1,500 ft below Brooks');
   assert.equal(cells[0][3], cells[0][2]);
   assert.equal(cells[8][2], 'Snow level unavailable');
+});
+
+test('hourly card shows the estimate and NWS guidance independently', () => {
+  const models = [
+    { id: 'ecmwf_ifs025', points: [{ time: now, wetBulbF: 30.9 }, { time: now + H, wetBulbF: 33 }] },
+    { id: 'gfs_hrrr', points: [{ time: now, wetBulbF: 34.9 }] },
+  ];
+  const snowLevels = [{ start: now, end: now + 3 * H, feet: 5500 }];
+  const html = renderHourlyForecast({ resort: RESORT, models, snowLevels }, { now });
+  const estimate = html.split('</tr>').find(row => row.includes('Estimated snow level<small>ft</small>'));
+  const nws = html.split('</tr>').find(row => row.includes('NWS snow level<small>ft</small>'));
+  const values = row => [...row.matchAll(/<td[^>]*>([^<]+)<\/td>/g)].map(m => m[1]).slice(0, 2);
+  assert.deepEqual(values(estimate), ['4,800', '—']);
+  assert.deepEqual(values(nws), ['5,500', '5,500']);
+  assert.match(html, /Snow level estimate uses an equal blend of HRRR \+ IFS wet-bulb temperatures\./);
 });
 
 test('hourly card localizes snowfall and gives each weather glyph a visible key', ctx => {
@@ -91,6 +107,9 @@ test('hourly card localizes snowfall and gives each weather glyph a visible key'
   assert.match(html, /class="hourly-total"><strong>2.54 厘米/);
   assert.match(html, /第 1–6 小时，共 36 小时/);
   assert.match(html, /天气和降雪量来自 ECMWF · 降雪高度采用 NWS 网格预报，四舍五入到百英尺/);
+  assert.match(html, /估算降雪高度<small>英尺<\/small>/);
+  assert.match(html, /NWS 降雪高度<small>英尺<\/small>/);
+  assert.match(html, /降雪高度估算采用 HRRR \+ IFS 湿球温度的等权平均值。/);
   assert.match(html, /附近山坡和山口的雨雪分界高度可能不同。/);
   const [grid, key] = html.split('<div class="hourly-footer">');
   assert.equal(grid.match(/role="img"/g).length, 36);
@@ -108,7 +127,9 @@ test('folded snowfall flags a stale ECMWF snapshot independently of NWS snow lev
   assert.match(html, /Weather and snowfall from ECMWF · Grid snow level from NWS \(stale\), rounded to 100 ft/);
   assert.match(html, /The rain–snow line can vary across nearby slopes and passes\./);
   data.sources[0].status = 'stale';
-  assert.match(renderHourlyForecast(data, { now }).split('</summary>')[0], /36-hour snowfall · stale forecast/);
+  const stale = renderHourlyForecast(data, { now });
+  assert.match(stale.split('</summary>')[0], /36-hour snowfall · stale forecast/);
+  assert.match(stale, /Snow level estimate uses an equal blend of HRRR \+ IFS \(stale\) wet-bulb temperatures\./);
 });
 
 test('rounded ranges do not imply a spread smaller than displayed precision', () => {

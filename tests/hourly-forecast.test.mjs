@@ -71,6 +71,24 @@ test('snow level uses whole feet relative to each resort with inclusive blue and
   }
 });
 
+test('estimated snow level blends matching HRRR and IFS hours at each resort forecast elevation', () => {
+  const data = dashboard();
+  [27.9, 32.9, 36.9, null, 0, 30].forEach((wetBulbF, i) => { data.models[1].points[i].wetBulbF = wetBulbF; });
+  data.models.push({
+    id: 'gfs_hrrr',
+    points: [[0, 37.9], [1, 36.9], [3, 30], [4, 0], [5, NaN]]
+      .map(([i, wetBulbF]) => ({ time: start + i * HOUR, wetBulbF })),
+  });
+  for (const resort of RESORTS) {
+    const { hours } = hourlyForecast({ ...data, resort }, start);
+    assert.deepEqual(hours.slice(0, 6).map(h => h.estimatedSnowLevelFt),
+      [resort.elevationFt, resort.elevationFt + 600, null, null, 0, null]);
+    assert.deepEqual(hours.slice(0, 6).map(h => h.estimatedLevelBand),
+      ['purple', 'green', 'missing', 'missing', 'blue', 'missing']);
+    assert.deepEqual(hours.slice(0, 4).map(h => h.snowLevelFt), [2800, 2800, 2800, null]);
+  }
+});
+
 test('weather uses the stored precipitation phase first and distinguishes day, night and gaps', () => {
   const data = dashboard();
   const points = data.models[1].points;
