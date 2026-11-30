@@ -122,7 +122,21 @@ test('chart inspection rounds snowfall up while preserving zero, missing and liq
 test('daily and chart displays convert temperature and precipitation independently', ctx => {
   ctx.after(() => setDisplayUnits({}));
   const snapshot = data();
+  const temperatures = [68, 25, 20, 32];
+  snapshot.models[0].points.forEach((point, index) => {
+    point.temperatureF = temperatures[index] ?? null;
+  });
+  snapshot.models.push({
+    ...snapshot.models[0], id: 'b', label: 'Model B',
+    points: [{ time: now + 2 * H, temperatureF: 28 }],
+  });
+  const daily = () => view.daily(snapshot, { ...state, ids: ['a', 'b'] });
+  const highs = html => [...html.matchAll(/class="live-daily-temperature">([^<]+)<\/td>/g)]
+    .slice(0, 3).map(match => match[1]);
+
   setDisplayUnits({ temperature: 'C' });
+  assert.deepEqual(highs(daily()), ['-2', '0', '—']);
+  assert.match(daily(), /High temp<br>°C/);
   assert.equal(metricValue(32, 'temperature'), '0 °C');
   assert.equal(metricValue(-40, 'temperature'), '-40 °C');
   assert.equal(metricValue(.5, 'precip'), '0.50 in');
@@ -131,7 +145,10 @@ test('daily and chart displays convert temperature and precipitation independent
   assert.equal(metricValue(.5, 'precip'), '1.27 cm');
   assert.equal(metricValue(.00001, 'snow'), '1 cm');
   assert.equal(metricValue(null, 'snow'), 'Unavailable');
-  assert.match(view.daily(snapshot, state), /Liquid precip<br>cm/);
+  const fahrenheit = daily();
+  assert.deepEqual(highs(fahrenheit), ['28', '32', '—']);
+  assert.match(fahrenheit, /High temp<br>°F/);
+  assert.match(fahrenheit, /Liquid precip<br>cm/);
   const cells = view.precipitation(snapshot, { ...state, precipField: 'precipIn', precipHours: 6, precipPeriod: 'all' });
   assert.match(cells, /0\.762 cm[^>]*data-amount="0\.3">0\.76<\/td>/);
 });
@@ -267,13 +284,13 @@ test('missing model counts say available models, and stale counts are not presen
   assert.doesNotMatch(view.outlook(snapshot,{...state,now:EXAMPLE_NOW}),/data-target-inches/);
 });
 
-test('snow-level mode identifies NWS before the plot and does not offer irrelevant model filters', () => {
+test('snow-level mode identifies NWS before the plot and disables the model filters', () => {
   const snapshot = data();
-  snapshot.sources[0].status = 'unavailable';
+  Object.assign(snapshot.sources[0], { status: 'unavailable', fetchedAt: null });
   snapshot.sources[1].status = 'cached';
   const html = view.comparison(snapshot, { ...state, metric: 'level' });
-  assert.doesNotMatch(html, /data-live-model|data-live-toggle|Forecast unavailable/);
-  assert.ok(html.indexOf('NWS snow level') < html.indexOf('id="live-chart"'));
+  assert.match(html, /id="range-models"[^>]*\binert>/);
+  assert.match(html, /<div inert><p[^>]*>[\s\S]*?Forecast unavailable<\/p><\/div>\s*<div><p[^>]*>NWS snow level · cached/);
   assert.match(html, /[Mm]odel selection does not apply/);
 });
 
@@ -282,7 +299,7 @@ test('the scrollable daily table keeps snowfall and NWS coverage together withou
   snapshot.snowLevels = [{ start: now + 3 * H, end: now + 4 * H, feet: 2500 }];
   const html = view.daily(snapshot, state);
   assert.match(html, /aria-label="Full day and night forecast table, scroll horizontally"/);
-  assert.match(html, /Blended snowfall 1 in/);
+  assert.match(html, /<strong>1″<\/strong>/);
   assert.match(html, /Partial coverage/);
   assert.match(html, /Snowfall[\s\S]*?Snow level/);
 });
@@ -418,12 +435,15 @@ test('both forecast entry pages expose the summary, daily table and model compar
   }
 });
 
-test('each detailed comparison has its own controls with unique IDs and the shared selected state', () => {
+test('all detailed comparisons offer 1, 3, 5 and 15 days with the shared selection', () => {
   const snapshot = data();
-  const html = [view.daily(snapshot, state), view.comparison(snapshot, state), view.precipitation(snapshot, state)].join('');
+  const options = { ...state, days: 15, end: state.start + 360 * H, precipPeriod: 'all' };
+  const html = [view.daily(snapshot, options), view.comparison(snapshot, options), view.precipitation(snapshot, options)].join('');
   for (const prefix of ['daily', 'range', 'precip']) {
-    assert.match(html, new RegExp(`id="${prefix}-days" data-comparison-days`));
-    assert.match(html, new RegExp(`id="${prefix}-models"`));
+    const selector = html.match(new RegExp('<select id="' + prefix + '-days" data-comparison-days>(.*?)</select>'))[1];
+    assert.deepEqual([...selector.matchAll(/value="(\d+)"/g)].map(match => match[1]), ['1', '3', '5', '15']);
+    assert.match(selector, /value="15" selected/);
+    assert.match(html, new RegExp('id="' + prefix + '-models"'));
   }
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
   assert.equal(new Set(ids).size, ids.length);
@@ -438,22 +458,24 @@ test('forecast variables remain directly selectable and expose the selected metr
   }
 });
 
-test('daily snowfall uses the blend and keeps the full-period model range and coverage visible', () => {
+test('daily snowfall presents the full-period range without model counts in the cell', ctx => {
+  ctx.after(() => setDisplayUnits({}));
   const snapshot = data();
   const start = Date.parse('2026-01-05T02:00Z'); // 6 pm Pacific
-  snapshot.models = [0, .4, .8, null].map((total, index) => ({
-    ...snapshot.models[0], id: String(index), label: `Model ${index}`,
+  snapshot.models = [0, .8, 1.5, null].map((total, index) => ({
+    ...snapshot.models[0], id: String(index), label: 'Model ' + index,
     points: snapshot.models[0].points.map(p => ({ ...p, snowIn: total === null ? null : total / 12 })),
   }));
-  const html = view.daily(snapshot, { ...state, start, end: start + 12 * H, ids: ['0', '1', '2', '3'] });
-  assert.match(html, /Snowfall<br>blend · in/);
-  assert.match(html, /<strong>1<\/strong>/);
-  assert.match(html, /Range: 0–1 · 3\/4 models/);
-  assert.match(html, /blended snowfall from the selected models/i);
-  snapshot.models[1].points.forEach(p => { p.snowIn = 0; });
-  const split = view.daily(snapshot, { ...state, start, end: start + 12 * H, ids: ['0', '1', '2', '3'] });
-  assert.match(split, /data-no-snow="false"[^>]*>[\s\S]*?<strong>1<\/strong>/);
-  assert.match(split, /Range: 0–1 · 3\/4 models/);
+  const render = ids => view.daily(snapshot, { ...state, start, end: start + 12 * H, ids });
+  const cell = ids => render(ids).match(/<td class="live-daily-snow"[\s\S]*?<\/td>/)[0];
+  assert.match(render(['0', '1', '2', '3']), /Snowfall range/);
+  assert.match(cell(['0', '1', '2', '3']), /<strong>0–2″<\/strong>/);
+  assert.doesNotMatch(cell(['0', '1', '2', '3']), /\bmodels?\b/i);
+  assert.match(cell(['1']), /<strong>1″<\/strong>/);
+  assert.match(cell(['0']), /data-no-snow="true"[^>]*>[\s\S]*?<strong>0″<\/strong>/);
+  assert.match(cell(['3']), /data-snow-available="false"[^>]*>[\s\S]*?Unavailable/);
+  setDisplayUnits({ depth: 'cm' });
+  assert.match(cell(['0', '2']), /<strong>0–4 cm<\/strong>/);
 });
 
 test('daily snow level compares the NWS range with the resort forecast elevation', () => {
@@ -486,16 +508,20 @@ test('daily snow level compares the NWS range with the resort forecast elevation
   assert.match(view.daily(snapshot, options), /2,800–3,300 ft · saved NWS forecast/);
 });
 
-test('compact daily cells preserve coverage and units without treating unavailable snow as zero', () => {
-  const html = view.daily(data(), state);
-  assert.match(html, /1 model/);
-  assert.match(html, /Snowfall<br>blend · in/);
+test('daily marks a range unavailable when only the blended hours cover a period', () => {
   const snapshot = data();
-  snapshot.models[0].points.forEach(p => { p.snowIn = null; });
-  const unavailable = view.daily(snapshot, state);
-  assert.match(unavailable, /data-snow-available="false"/);
-  assert.match(unavailable, /Unavailable/);
-  assert.doesNotMatch(unavailable, /<strong>0<\/strong>/);
+  const start = Date.parse('2026-01-05T02:00Z');
+  snapshot.models = [true, false].map((firstHalf, index) => ({
+    ...snapshot.models[0], id: String(index),
+    points: snapshot.models[0].points.map(p => ({
+      ...p, snowIn: (p.time <= start + 6 * H) === firstHalf ? 0.5 : null,
+    })),
+  }));
+  const html = view.daily(snapshot, { ...state, start, end: start + 12 * H, ids: ['0', '1'] });
+  const cell = html.match(/<td class="live-daily-snow"[\s\S]*?<\/td>/)[0];
+  assert.match(cell, /data-snow-available="false"/);
+  assert.match(cell, /Unavailable/);
+  assert.doesNotMatch(cell, /0″/);
 });
 
 test('the day/night snow timeline uses available hourly forecasts and preserves missing periods', () => {
@@ -657,11 +683,11 @@ test('daily table and timeline filters apply independently of the all-model reso
   const snapshot = overnightFixture({ totals: [12, 0, 0, 0, 0] });
   const start = EXAMPLE_NOW + H;
   const options = { ...state, now: EXAMPLE_NOW, start, end: start + 12 * H, ids: snapshot.models.map(model => model.id) };
-  assert.match(view.daily(snapshot, options), /Blended snowfall 5 in/);
+  assert.match(view.daily(snapshot, options), /<strong>0–12″<\/strong>/);
   assert.match(view.snowTimeline(snapshot, options), /data-period-snow="4.8"/);
-  const filtered = { ...options, ids: ['ecmwf_ifs025', 'gfs_global'] };
-  assert.match(view.daily(snapshot, filtered), /Blended snowfall 10 in/);
-  assert.match(view.snowTimeline(snapshot, filtered), /data-period-snow="9.6"/);
+  const filtered = { ...options, ids: ['ecmwf_ifs025'] };
+  assert.match(view.daily(snapshot, filtered), /<strong>12″<\/strong>/);
+  assert.match(view.snowTimeline(snapshot, filtered), /data-period-snow="12"/);
   const today = view.summary(snapshot, { ...filtered, page: 'stevens' });
   assert.match(today, /Still expected to fall[\s\S]*?0–12/);
   assert.match(today, /5 in · 5-model blend/);

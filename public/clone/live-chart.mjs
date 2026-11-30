@@ -1,6 +1,6 @@
 import { t, convertWeather, weatherUnit } from '/lib/i18n.mjs';
 import { METRICS, snowRange } from '/lib/forecast.mjs';
-import { localParts, formatTime } from '/lib/time.mjs';
+import { localParts, formatDate, formatTime } from '/lib/time.mjs';
 import { finite } from '/lib/conditions.mjs';
 import { escape, amount, linePattern } from './live-view.mjs';
 
@@ -37,9 +37,13 @@ export function drawComparison(container, chart, metric, index, inspect) {
     const value = min + step * i;
     markup += `<line x1="${left}" x2="${width - right}" y1="${y(value)}" y2="${y(value)}" stroke="#b6c0ca" stroke-dasharray="3 4"/><text x="${width - right + 8}" y="${y(value) + 4}" fill="#677480" font-size="12">${metric === 'level' ? amount(value / 1000, 1) + 'k' : value.toLocaleString('en-US', { maximumFractionDigits: 4 })}</text>`;
   }
-  for (let i = 0; i <= (small ? 2 : 4); i++) {
-    const step = Math.round(i * (chart.times.length - 1) / (small ? 2 : 4));
-    markup += `<text x="${x(step)}" y="${height - 14}" text-anchor="${i === 0 ? 'start' : i === (small ? 2 : 4) ? 'end' : 'middle'}" fill="#677480" font-size="12">${formatTime(chart.times[step], { weekday: 'short', minute: undefined })}</text>`;
+  const tickCount = small ? 2 : 4;
+  const showDates = chart.times.length > 7 * 24 + 1;
+  for (let i = 0; i <= tickCount; i++) {
+    const step = Math.round(i * (chart.times.length - 1) / tickCount);
+    const time = chart.times[step];
+    const label = showDates ? formatDate(time, { weekday: small ? undefined : 'short' }) : formatTime(time, { weekday: 'short', minute: undefined });
+    markup += `<text x="${x(step)}" y="${height - 14}" text-anchor="${i === 0 ? 'start' : i === tickCount ? 'end' : 'middle'}" fill="#677480" font-size="12">${escape(label)}</text>`;
   }
   if (metric === 'level') for (const [i, feet] of (chart.references || []).entries()) markup += `<line x1="${left}" x2="${width - right}" y1="${y(feet)}" y2="${y(feet)}" stroke="${i === 0 ? '#127b83' : '#b5763e'}" stroke-dasharray="8 5"/><text x="${left + 6}" y="${y(feet) - 6}" font-size="11" fill="#677480">${t('{0} ft', feet.toLocaleString())}</text>`;
   for (const line of chart.lines) {

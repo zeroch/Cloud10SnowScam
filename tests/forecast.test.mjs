@@ -5,12 +5,14 @@ const H = 3600000;
 const start = Date.parse('2026-01-05T02:00Z'); // Sunday 6 pm Pacific
 const model = (id, amount = 0.25, hours = 168) => ({ id, label: id, color: '#3498db', points: Array.from({ length: hours + 1 }, (_, i) => ({ time: start + i * H, snowIn: amount, precipIn: amount / 10, temperatureF: 25 + i / 10, windMph: 8, gustMph: 20, cloudPct: 70 })) });
 
-test('five days covers 120 full future hours even late in the UTC day', () => {
-  assert.equal(typeof forecast.forecastWindow, 'function');
-  const result = forecast.forecastWindow(Date.parse('2026-01-04T23:35Z'), 5);
-  assert.equal(result.start, Date.parse('2026-01-05T00:00Z'));
-  assert.equal(result.end, Date.parse('2026-01-10T00:00Z'));
-  assert.throws(() => forecast.forecastWindow(start, 15), /horizon/i);
+test('comparison windows cover 1, 3, 5 or 15 full days from the next forecast hour', () => {
+  const now = Date.parse('2026-01-04T23:35Z');
+  for (const [days, date, hours] of [[1, 6, 24], [3, 8, 72], [5, 10, 120], [15, 20, 360]]) {
+    assert.deepEqual(forecast.forecastWindow(now, days), {
+      start: Date.parse('2026-01-05T00:00Z'), end: Date.UTC(2026, 0, date), hours,
+    });
+  }
+  assert.throws(() => forecast.forecastWindow(start, 7), /horizon/i);
 });
 
 test('range sums hour-ending intervals and excludes the starting observation', () => {
@@ -40,10 +42,9 @@ test('model median uses only complete totals, including zero, and handles even a
   assert.equal(forecast.modelMedian(forecast.forecastRange([model('short', 9, 1)], start, start + 12 * H)), null);
 });
 
-test('selected model cumulative chart endpoint equals its 1/3/5-day total', () => {
-  assert.equal(typeof forecast.comparisonSeries, 'function');
-  const data = { models: [model('a'), model('b', 0.5)], snowLevels: [] };
-  for (const [days, expected] of [[1, 12], [3, 36], [5, 60]]) {
+test('selected model cumulative chart endpoint equals its 1/3/5/15-day total', () => {
+  const data = { models: [model('a'), model('b', 0.5, 360)], snowLevels: [] };
+  for (const [days, expected] of [[1, 12], [3, 36], [5, 60], [15, 180]]) {
     const chart = forecast.comparisonSeries(data, ['b'], 'snow', start, start + days * 24 * H);
     assert.equal(chart.lines.length, 1); assert.equal(chart.lines[0].id, 'b');
     assert.equal(chart.lines[0].values.at(-1), expected);
@@ -75,6 +76,16 @@ test('day/night periods partition the forecast window without double counting', 
   assert.deepEqual(periods.map(p => (p.end - p.start) / H), [10, 12, 2]);
   assert.equal(periods[0].partial, true); assert.equal(periods[1].partial, false);
   assert.equal(periods[0].kind, 'Night');
+});
+
+test('15-day comparisons include the last day and night across a Pacific clock change', () => {
+  const from = Date.parse('2026-10-30T13:00Z'); // Friday 6 am Pacific
+  const end = Date.parse('2026-11-14T13:00Z');
+  const periods = forecast.forecastPeriods(from, end);
+  assert.equal(periods[0].start, from);
+  assert.equal(periods.at(-1).end, end);
+  assert.deepEqual(periods.slice(1).map(p => p.start), periods.slice(0, -1).map(p => p.end));
+  assert.ok(periods.some(p => p.kind === 'Night' && p.end - p.start === 13 * H));
 });
 
 test('early morning outlook uses the ongoing night and DST preserves actual elapsed hours', () => {
