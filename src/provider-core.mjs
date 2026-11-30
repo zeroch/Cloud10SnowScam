@@ -116,9 +116,9 @@ export async function fetchText(url, fetchFn = fetch, now = Date.now()) {
 }
 
 export function forecastRequestUrl(resort = RESORT) {
-  // UTC calendar dates provide enough future hours for 15 Pacific dates,
-  // including the hour-ending value at the last local midnight.
-  const params = new URLSearchParams({ latitude: resort.latitude, longitude: resort.longitude, elevation: resort.elevationM, hourly: 'snowfall,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover', models: MODELS.map(m => m.id).join(','), forecast_days: '16', timeformat: 'unixtime', timezone: 'UTC', temperature_unit: 'fahrenheit', precipitation_unit: 'inch', wind_speed_unit: 'mph' });
+  // After a Pacific evening crosses UTC midnight, yesterday's 4 pm can
+  // be two UTC dates back. Keep that boundary available alongside 16 future days.
+  const params = new URLSearchParams({ latitude: resort.latitude, longitude: resort.longitude, elevation: resort.elevationM, hourly: 'snowfall,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover', models: MODELS.map(m => m.id).join(','), past_days: '2', forecast_days: '16', timeformat: 'unixtime', timezone: 'UTC', temperature_unit: 'fahrenheit', precipitation_unit: 'inch', wind_speed_unit: 'mph' });
   return `https://api.open-meteo.com/v1/forecast?${params}`;
 }
 export function validateForecastCoverage(data, now) {
@@ -152,9 +152,8 @@ const observationsEnabled = nwacEnabled && Object.keys(stationPages).length > 0;
 return async function loadDashboard({ force = false, now = Date.now() } = {}) {
   const forecastUrl = forecastRequestUrl(resort);
   const jobs = [
-    // Six units conservatively reserve the longer-than-two-week request and
-    // all five models within the existing local provider budget.
-    { id: 'forecast', cacheKey: resortCacheKey(resort, 'forecast'), provider: 'open-meteo', cost: 6, name: 'Open-Meteo · 5 models', url: 'https://open-meteo.com/en/docs', ttl: collectionIntervalMs ?? HOUR / 2, loader: async () => {
+    // Reserve seven units for the 18-day request across five models.
+    { id: 'forecast', cacheKey: resortCacheKey(resort, 'forecast'), provider: 'open-meteo', cost: 7, name: 'Open-Meteo · 5 models', url: 'https://open-meteo.com/en/docs', ttl: collectionIntervalMs ?? HOUR / 2, loader: async () => {
       const data = parseForecast(JSON.parse(await fetchText(forecastUrl, fetchFn, now)));
       return validateForecast ? validateForecastCoverage(data, now) : data;
     } },

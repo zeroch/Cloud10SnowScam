@@ -73,7 +73,7 @@ test('day/night periods partition the forecast window without double counting', 
   assert.equal(typeof forecast.forecastPeriods, 'function');
   const periods = forecast.forecastPeriods(start + 2 * H, start + 26 * H);
   assert.equal(periods.length, 3);
-  assert.deepEqual(periods.map(p => (p.end - p.start) / H), [10, 12, 2]);
+  assert.deepEqual(periods.map(p => (p.end - p.start) / H), [12, 8, 4]);
   assert.equal(periods[0].partial, true); assert.equal(periods[1].partial, false);
   assert.equal(periods[0].kind, 'Night');
 });
@@ -85,7 +85,7 @@ test('15-day comparisons include the last day and night across a Pacific clock c
   assert.equal(periods[0].start, from);
   assert.equal(periods.at(-1).end, end);
   assert.deepEqual(periods.slice(1).map(p => p.start), periods.slice(0, -1).map(p => p.end));
-  assert.ok(periods.some(p => p.kind === 'Night' && p.end - p.start === 13 * H));
+  assert.ok(periods.some(p => p.kind === 'Night' && p.end - p.start === 17 * H));
 });
 
 test('early morning outlook uses the ongoing night and DST preserves actual elapsed hours', () => {

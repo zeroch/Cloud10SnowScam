@@ -112,7 +112,7 @@ function inspect(index, reveal = false) {
   const values = $('#live-inspect-values');
   if (values) values.innerHTML = chart.lines.map(line => `<div><span>${view.lineKey(line)}${view.escape(line.label)}</span><strong>${metricValue(line.values[state.index], state.metric)}</strong></div>`).join('');
   const periods = $$('[data-period-snow]'), time = chart.times[state.index];
-  const period = periods.find(p => time >= Number(p.dataset.periodStart) && time < Number(p.dataset.periodEnd)) || periods.at(-1);
+  const period = periods.find(p => time > Number(p.dataset.periodStart) && time <= Number(p.dataset.periodEnd)) || periods[0];
   periods.forEach(p => { p.dataset.inspected = String(p === period); });
   const pulseValue = $('#live-pulse-value');
   if (pulseValue) pulseValue.textContent = period?.dataset.periodDescription || '';
