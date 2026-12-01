@@ -25,7 +25,7 @@ export function forecastWindow(now, days) {
 
 const PARTIAL_HOUR = { includePartialStart: true };
 
-function totalForHours(start, end, valueAt, { includePartialStart = false } = {}) {
+function totalForHours(start, end, valueAt, { includePartialStart = false, onAvailableHour } = {}) {
   let sum = 0, correction = 0, covered = 0;
   const first = includePartialStart ? Math.floor(start / HOUR) * HOUR : start;
   const expected = (end - first) / HOUR;
@@ -40,6 +40,7 @@ function totalForHours(start, end, valueAt, { includePartialStart = false } = {}
     correction = (next - sum) - corrected;
     sum = next;
     covered++;
+    onAvailableHour?.(time, value, Number(sum.toPrecision(15)), covered);
   }
   const complete = expected > 0 && Number.isInteger(expected) && covered === expected;
   const total = Number(sum.toPrecision(15));
@@ -144,21 +145,25 @@ export function fifteenDayForecast(data, now) {
 }
 
 function cumulativeLine(times, points, field) {
-  const hourlyValues = times.map((time, index) => {
-    const amount = points.get(time)?.[field];
-    return index > 0 && finite(amount) && amount >= 0 ? amount : null;
+  const start = times[0], end = times.at(-1);
+  const values = Array(times.length).fill(null), hourlyValues = Array(times.length).fill(null);
+  const coveredHours = Array(times.length).fill(null), gaps = [];
+  let lastAvailableIndex = 0;
+  totalForHours(start, end, time => points.get(time)?.[field], {
+    onAvailableHour(time, amount, subtotal, covered) {
+      const index = (time - start) / HOUR;
+      if (index > lastAvailableIndex + 1) gaps.push({ afterIndex: lastAvailableIndex, resumeIndex: index });
+      lastAvailableIndex = index;
+      values[index] = subtotal;
+      hourlyValues[index] = amount;
+      coveredHours[index] = covered;
+    },
   });
-  const firstMissing = hourlyValues.indexOf(null, 1);
-  const resumeIndex = firstMissing < 0 ? -1 : hourlyValues.findIndex((amount, index) => index > firstMissing && finite(amount));
-  let sum = 0;
-  const values = hourlyValues.map((amount, index) => {
-    if (!index) return finite(hourlyValues[1]) ? 0 : null;
-    if (firstMissing >= 0 && index >= firstMissing) return null;
-    sum += amount;
-    return Number(sum.toPrecision(15));
-  });
-  const cutoff = firstMissing < 0 ? null : { afterIndex: firstMissing - 1, resumeIndex: resumeIndex < 0 ? null : resumeIndex };
-  return { values, hourlyValues, cutoff };
+  if (finite(hourlyValues[1])) {
+    values[0] = 0;
+    coveredHours[0] = 0;
+  }
+  return { values, hourlyValues, coveredHours, gaps, lastAvailableIndex };
 }
 
 export function comparisonSeries(data, ids, metric, start, end) {

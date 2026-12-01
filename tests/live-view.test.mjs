@@ -208,7 +208,8 @@ test('coverage identifies missing values for the selected variable', () => {
   assert.match(html, /Model A · unavailable/);
 });
 
-test('cumulative chart marks a gap and an early coverage ending and exposes later hourly amounts', () => {
+test('cumulative chart resumes as a labeled subtotal and keeps short horizons and missing hours distinct', ctx => {
+  ctx.after(() => setDisplayUnits({}));
   const snapshot = data();
   const model = snapshot.models[0];
   const short = { ...model, id: 'b', label: 'Model B', points: model.points.slice(0, 20).map(point => ({ ...point })) };
@@ -219,6 +220,8 @@ test('cumulative chart marks a gap and an early coverage ending and exposes late
   const options = { ...state, ids: ['a', 'b'] };
   const legend = view.comparison(snapshot, options).split('<details id="chart-reading-guide"')[0];
   assert.match(legend, /Gap after Mon, Jan 5 1:00 AM PT · next available hour ends Mon, Jan 5 3:00 AM PT/);
+  assert.match(legend, /71\/72 hours/);
+  assert.match(legend, /Resumed lines show subtotals of available hours\./);
   assert.doesNotMatch(legend, /Coverage ends/);
 
   const chart = comparisonSeries(snapshot, options.ids, 'snow', state.start, state.end);
@@ -226,11 +229,15 @@ test('cumulative chart marks a gap and an early coverage ending and exposes late
   drawComparison(container, chart, 'snow', 0, () => {});
   assert.match(container.innerHTML, /data-coverage-end="gap"/);
   assert.match(container.innerHTML, /data-coverage-end="horizon"/);
+  assert.match(container.innerHTML, /data-model-subtotal="a" d="M[^"]+ L/);
+  assert.doesNotMatch(container.innerHTML, /data-model-subtotal="b"/);
   assert.doesNotMatch(container.innerHTML, /Coverage ends/);
   assert.equal(comparisonReading(chart.lines[0], 10, 'snow'), 'Unavailable');
-  assert.equal(comparisonReading(chart.lines[0], 11, 'snow'), '0.031 in this hour · total unavailable');
-  assert.equal(comparisonReading(chart.lines[0], 12, 'snow'), '0 in this hour · total unavailable');
+  assert.equal(comparisonReading(chart.lines[0], 11, 'snow'), '0.031 in this hour · 5 in subtotal · 10/11 hours');
+  assert.equal(comparisonReading(chart.lines[0], 12, 'snow'), '0 in this hour · 5 in subtotal · 11/12 hours');
   assert.equal(comparisonReading(chart.lines[1], 20, 'snow'), 'Unavailable');
+  setDisplayUnits({ depth: 'cm' });
+  assert.equal(comparisonReading(chart.lines[0], 11, 'snow'), '0.0787 cm this hour · 12 cm subtotal · 10/11 hours');
 });
 
 test('day/night forecast shows saved snow levels as plain elevations', () => {
@@ -252,7 +259,7 @@ test('precipitation grid distinguishes a dry interval from a missing one', () =>
   assert.match(snow, /title="[^"]* · 1 in" data-amount="0\.3">1<\/td>/);
 });
 
-test('desktop window totals sum available hours and distinguish a dry hour from missing data', () => {
+test('window totals sum available hours and distinguish a dry hour from missing data', () => {
   const snapshot = data();
   const model = snapshot.models[0];
   const short = model.points.slice(0, 20).map((point, index) => index === 10 ? { ...point, precipIn: null } : point);
@@ -262,9 +269,9 @@ test('desktop window totals sum available hours and distinguish a dry hour from 
   const html = view.precipitation(snapshot, { ...state, ids: ['a', 'b', 'c'], precipTotals: true });
   const row = id => html.match(new RegExp(`data-model-total="${id}"[\\s\\S]*?</tr>`))?.[0] ?? '';
 
-  assert.match(row('a'), /<strong>36 in<\/strong>.*<strong>3\.60 in<\/strong>.*72 \/ 72<br>72 \/ 72/s);
-  assert.match(row('b'), /<strong>10 in<\/strong><small>Incomplete window<\/small>.*<strong>0\.90 in<\/strong><small>Incomplete window<\/small>.*19 \/ 72<br>18 \/ 72/s);
-  assert.match(row('c'), /<strong>0 in<\/strong>.*<strong>Unavailable<\/strong>.*1 \/ 72<br>0 \/ 72/s);
+  assert.match(row('a'), /<strong>36 in<\/strong><small>72\/72 hours<\/small>.*<strong>3\.60 in<\/strong><small>72\/72 hours<\/small>/s);
+  assert.match(row('b'), /<strong>10 in<\/strong><small>19\/72 hours · incomplete<\/small>.*<strong>0\.90 in<\/strong><small>18\/72 hours · incomplete<\/small>/s);
+  assert.match(row('c'), /<strong>0 in<\/strong><small>1\/72 hours · incomplete<\/small>.*<strong>Unavailable<\/strong><small>0\/72 hours · incomplete<\/small>/s);
   assert.match(html, /Totals add forecast amounts from the available hours\./);
 });
 
@@ -405,14 +412,15 @@ test('precipitation period selection preserves the real duration across the fall
   assert.equal((period.end - period.start) / H, 15);
 });
 
-test('phone window totals display partial amounts and their independent coverage', () => {
+test('window totals use one comparison table with shared metric headings and per-cell coverage', () => {
   const snapshot = data(); snapshot.models[0].points[12].precipIn = null;
   const html = view.precipitation(snapshot, { ...state, precipTotals: true });
-  const mobile = html.match(/<div class="live-totals-mobile">([\s\S]*?)<!-- end mobile totals -->/)?.[1];
-  assert.ok(mobile, 'phone totals are present');
-  assert.match(mobile, /36 in<small>72\/72 hours<\/small>/);
-  assert.match(mobile, /3\.55 in<small>71\/72 hours · incomplete<\/small>/);
-  assert.doesNotMatch(mobile, /Unavailable/);
+  const table = html.match(/<table class="live-table live-model-table">([\s\S]*?)<\/table>/)?.[1];
+  assert.ok(table);
+  assert.match(table, /<th scope="col">Model<\/th>\s*<th scope="col">Snowfall<\/th>\s*<th scope="col">Liquid precipitation<\/th>/);
+  assert.match(table, /<strong>36 in<\/strong><small>72\/72 hours<\/small>/);
+  assert.match(table, /<strong>3\.55 in<\/strong><small>71\/72 hours · incomplete<\/small>/);
+  assert.doesNotMatch(html, /live-totals-(desktop|mobile)|Unavailable/);
 });
 
 test('Tomorrow leads with forecast facts and keeps detailed model evidence in a closed disclosure', () => {

@@ -52,15 +52,32 @@ test('selected model cumulative chart endpoint equals its 1/3/5/15-day total', (
   }
 });
 
-test('cumulative lines stop at missing data and three-hour precipitation preserves its interval', () => {
-  assert.equal(typeof forecast.comparisonSeries, 'function');
-  const a = model('a', 1); a.points[5].snowIn = null;
-  const data = { models: [a], snowLevels: [] };
-  const snow = forecast.comparisonSeries(data, ['a'], 'snow', start, start + 10 * H);
-  assert.equal(snow.lines[0].values[4], 4); assert.equal(snow.lines[0].values[5], null); assert.equal(snow.lines[0].values[6], null);
-  assert.deepEqual(snow.lines[0].cutoff, { afterIndex: 4, resumeIndex: 6 });
-  assert.deepEqual(snow.lines[0].hourlyValues.slice(4, 7), [1, null, 1]);
-  const rain = forecast.comparisonSeries(data, ['a'], 'precip3', start, start + 10 * H);
+test('cumulative chart subtotals resume across gaps and agree with the model window sum', () => {
+  const a = model('a', 0.5, 9);
+  a.points[3].snowIn = null;
+  a.points[5].snowIn = -0.01;
+  a.points[6].snowIn = 0;
+  const b = model('b', 1, 4);
+  const c = { ...model('c'), points: [{ time: start + 10 * H, snowIn: 0.25 }] };
+  const data = { models: [a, b, c] };
+  const end = start + 10 * H;
+  const { lines: [resumed, short, late] } = forecast.comparisonSeries(data, ['a', 'b', 'c'], 'snow', start, end);
+  assert.deepEqual(resumed.values, [0, 0.5, 1, null, 1.5, null, 1.5, 2, 2.5, 3, null]);
+  assert.deepEqual(resumed.gaps, [{ afterIndex: 2, resumeIndex: 4 }, { afterIndex: 4, resumeIndex: 6 }]);
+  assert.deepEqual(resumed.hourlyValues.slice(3, 7), [null, 0.5, null, 0]);
+  assert.equal(resumed.coveredHours[6], 4);
+  const window = forecast.intervalTotal(a.points, start, end, 'snowIn');
+  assert.equal(resumed.values[resumed.lastAvailableIndex], window.partialTotal);
+  assert.equal(resumed.coveredHours[resumed.lastAvailableIndex], window.covered);
+  assert.equal(window.total, null);
+  assert.deepEqual(short.gaps, []);
+  assert.equal(short.lastAvailableIndex, 4);
+  assert.ok(short.values.slice(5).every(value => value === null));
+  assert.deepEqual(late.gaps, [{ afterIndex: 0, resumeIndex: 10 }]);
+  assert.equal(late.values[0], null);
+  assert.equal(late.values[10], 0.25);
+
+  const rain = forecast.comparisonSeries(data, ['b'], 'precip3', start, end);
   assert.equal(rain.lines[0].values[2], null); assert.equal(rain.lines[0].values[3], 0.3);
 });
 
