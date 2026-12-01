@@ -45,8 +45,9 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{position:sticky;top:
 .forecast-summary-evidence .tomorrow-window{margin:0;font-size:13px;color:var(--club-secondary)}
 .cloud-tomorrow .horizon-select-hint{font-size:13px;color:var(--club-secondary);line-height:1.4;margin:8px 0 0}
 .forecast-chart-legend{display:flex;flex-wrap:wrap;gap:8px 18px;list-style:none;padding:4px 0 14px;margin:0;color:var(--club-secondary);font-size:13px;line-height:1.4}
-.forecast-chart-legend li{display:inline-flex;align-items:center;white-space:nowrap}
-.forecast-chart-legend .live-line-key{width:30px;height:8px}
+.forecast-chart-legend li{display:inline-flex;align-items:flex-start;min-width:0}
+.forecast-chart-legend .live-line-key{flex:none;width:30px;height:8px;margin-top:5px}
+.forecast-chart-legend small{display:block;font-size:12px}
 .cloud-page .forecast-table-hint{display:block;font-size:12px;line-height:1.4;color:var(--club-secondary);margin:0 0 10px}
 .cloud-page .forecast-table-hint[hidden]{display:none}
 @media(min-width:960px){

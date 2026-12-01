@@ -58,6 +58,8 @@ test('cumulative lines stop at missing data and three-hour precipitation preserv
   const data = { models: [a], snowLevels: [] };
   const snow = forecast.comparisonSeries(data, ['a'], 'snow', start, start + 10 * H);
   assert.equal(snow.lines[0].values[4], 4); assert.equal(snow.lines[0].values[5], null); assert.equal(snow.lines[0].values[6], null);
+  assert.deepEqual(snow.lines[0].cutoff, { afterIndex: 4, resumeIndex: 6 });
+  assert.deepEqual(snow.lines[0].hourlyValues.slice(4, 7), [1, null, 1]);
   const rain = forecast.comparisonSeries(data, ['a'], 'precip3', start, start + 10 * H);
   assert.equal(rain.lines[0].values[2], null); assert.equal(rain.lines[0].values[3], 0.3);
 });

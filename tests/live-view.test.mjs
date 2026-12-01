@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { forecastWindow } from '../src/forecast.mjs';
+import { comparisonSeries, forecastWindow } from '../src/forecast.mjs';
 import { setDisplayLanguage, setDisplayUnits } from '../src/i18n.mjs';
 import chinese from '../public/clone/zh-CN.mjs';
 import { MORNING_RESORTS, RESORT } from '../src/config.mjs';
@@ -20,7 +20,7 @@ async function importViewModule(name) {
     .replace("from './live-view.mjs'", `from '${viewUrl}'`);
   return import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 }
-const { drawComparison, metricValue } = await importViewModule('live-chart');
+const { drawComparison, comparisonReading, metricValue } = await importViewModule('live-chart');
 const { renderHourlyForecast } = await importViewModule('hourly-forecast');
 const H = 3600000, now = Date.parse('2026-01-05T00:00Z');
 const state = { ...forecastWindow(now, 3), days: 3, metric: 'snow', ids: ['a'], now, index: 0 };
@@ -206,8 +206,31 @@ test('coverage identifies missing values for the selected variable', () => {
   const html = view.comparison(snapshot, { ...state, metric: 'cloud' }).replace(/<[^>]+>/g, '');
   assert.doesNotMatch(html, /Model A · full window/);
   assert.match(html, /Model A · unavailable/);
-  snapshot.models[0].points[10].snowIn = null;
-  assert.match(view.comparison(snapshot, state).replace(/<[^>]+>/g, ''), /Model A · ends Mon, Jan 5 1:00 AM PT/);
+});
+
+test('cumulative chart marks a gap and an early coverage ending and exposes later hourly amounts', () => {
+  const snapshot = data();
+  const model = snapshot.models[0];
+  const short = { ...model, id: 'b', label: 'Model B', points: model.points.slice(0, 20).map(point => ({ ...point })) };
+  model.points[10].snowIn = null;
+  model.points[11].snowIn = 0.031;
+  model.points[12].snowIn = 0;
+  snapshot.models.push(short);
+  const options = { ...state, ids: ['a', 'b'] };
+  const legend = view.comparison(snapshot, options).split('<details id="chart-reading-guide"')[0];
+  assert.match(legend, /Gap after Mon, Jan 5 1:00 AM PT · next available hour ends Mon, Jan 5 3:00 AM PT/);
+  assert.doesNotMatch(legend, /Coverage ends/);
+
+  const chart = comparisonSeries(snapshot, options.ids, 'snow', state.start, state.end);
+  const container = { clientWidth: 600, innerHTML: '', querySelector: () => ({ addEventListener() {} }) };
+  drawComparison(container, chart, 'snow', 0, () => {});
+  assert.match(container.innerHTML, /data-coverage-end="gap"/);
+  assert.match(container.innerHTML, /data-coverage-end="horizon"/);
+  assert.doesNotMatch(container.innerHTML, /Coverage ends/);
+  assert.equal(comparisonReading(chart.lines[0], 10, 'snow'), 'Unavailable');
+  assert.equal(comparisonReading(chart.lines[0], 11, 'snow'), '0.031 in this hour · total unavailable');
+  assert.equal(comparisonReading(chart.lines[0], 12, 'snow'), '0 in this hour · total unavailable');
+  assert.equal(comparisonReading(chart.lines[1], 20, 'snow'), 'Unavailable');
 });
 
 test('day/night forecast shows saved snow levels as plain elevations', () => {
@@ -229,12 +252,20 @@ test('precipitation grid distinguishes a dry interval from a missing one', () =>
   assert.match(snow, /title="[^"]* · 1 in" data-amount="0\.3">1<\/td>/);
 });
 
-test('precipitation window totals agree with the selected model and preserve incomplete horizons', () => {
+test('desktop window totals sum available hours and distinguish a dry hour from missing data', () => {
   const snapshot = data();
-  snapshot.models.push({ ...snapshot.models[0], id: 'b', label: 'Short model', points: snapshot.models[0].points.slice(0, 20) });
-  const html = view.precipitation(snapshot, { ...state, ids: ['a', 'b'], precipTotals: true });
-  assert.match(html, /data-model-total="a"[\s\S]*?36 in/);
-  assert.match(html, /data-model-total="b"[\s\S]*?Incomplete window/);
+  const model = snapshot.models[0];
+  const short = model.points.slice(0, 20).map((point, index) => index === 10 ? { ...point, precipIn: null } : point);
+  const dry = [{ ...model.points[1], snowIn: 0, precipIn: null }];
+  snapshot.models.push({ ...model, id: 'b', label: 'Short model', points: short },
+    { ...model, id: 'c', label: 'Dry hour', points: dry });
+  const html = view.precipitation(snapshot, { ...state, ids: ['a', 'b', 'c'], precipTotals: true });
+  const row = id => html.match(new RegExp(`data-model-total="${id}"[\\s\\S]*?</tr>`))?.[0] ?? '';
+
+  assert.match(row('a'), /<strong>36 in<\/strong>.*<strong>3\.60 in<\/strong>.*72 \/ 72<br>72 \/ 72/s);
+  assert.match(row('b'), /<strong>10 in<\/strong><small>Incomplete window<\/small>.*<strong>0\.90 in<\/strong><small>Incomplete window<\/small>.*19 \/ 72<br>18 \/ 72/s);
+  assert.match(row('c'), /<strong>0 in<\/strong>.*<strong>Unavailable<\/strong>.*1 \/ 72<br>0 \/ 72/s);
+  assert.match(html, /Totals add forecast amounts from the available hours\./);
 });
 
 test('stale snow forecasts cannot produce a favorable overnight headline', () => {
@@ -374,14 +405,14 @@ test('precipitation period selection preserves the real duration across the fall
   assert.equal((period.end - period.start) / H, 15);
 });
 
-test('phone precipitation totals retain missing-hour evidence for both snowfall and liquid precipitation', () => {
+test('phone window totals display partial amounts and their independent coverage', () => {
   const snapshot = data(); snapshot.models[0].points[12].precipIn = null;
   const html = view.precipitation(snapshot, { ...state, precipTotals: true });
   const mobile = html.match(/<div class="live-totals-mobile">([\s\S]*?)<!-- end mobile totals -->/)?.[1];
   assert.ok(mobile, 'phone totals are present');
-  assert.match(mobile, /36 in/);
-  assert.match(mobile, /71\/72 hours/);
-  assert.match(mobile, /Unavailable/);
+  assert.match(mobile, /36 in<small>72\/72 hours<\/small>/);
+  assert.match(mobile, /3\.55 in<small>71\/72 hours · incomplete<\/small>/);
+  assert.doesNotMatch(mobile, /Unavailable/);
 });
 
 test('Tomorrow leads with forecast facts and keeps detailed model evidence in a closed disclosure', () => {

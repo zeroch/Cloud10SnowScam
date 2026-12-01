@@ -77,6 +77,19 @@ test('forecast parser preserves named models, epoch times, inches, and nulls', a
   assert.equal(result.models[0].points[0].time, 1791849600000);
 });
 
+test('dry ECMWF hours recover small negative snowfall while other missing or invalid amounts stay missing', async () => {
+  const data = JSON.parse(await fixture('forecast.json'));
+  data.hourly.snowfall_ecmwf_ifs025 = [-0.009, -0.009, -0.009, -0.02, null, 0, 0.25];
+  data.hourly.precipitation_ecmwf_ifs025 = [0, 0.004, null, 0, 0, 0, 0.04];
+  data.hourly.snowfall_gfs_global[0] = -0.009;
+  data.hourly.precipitation_gfs_global[0] = 0;
+
+  const { models } = providers.parseForecast(data);
+  const ecmwf = models.find(m => m.id === 'ecmwf_ifs025').points;
+  assert.deepEqual(ecmwf.slice(0, 7).map(p => p.snowIn), [0, null, null, null, null, 0, 0.25]);
+  assert.equal(models.find(m => m.id === 'gfs_global').points[0].snowIn, null);
+});
+
 test('a mismatched forecast snow unit is rejected instead of mislabeled inches', async () => {
   assert.equal(typeof providers.parseForecast, 'function');
   const data = JSON.parse(await fixture('forecast.json'));
