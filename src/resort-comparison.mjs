@@ -9,6 +9,7 @@ import { isPacificWeekend } from './time.mjs';
 
 const FULL_BAR_INCHES = 10;
 const HEAVY_DAILY_INCHES = 7;
+const comparisonBarFraction = inches => Math.min(Math.ceil(inches ?? 0) / FULL_BAR_INCHES, 1);
 const empty = resort => ({ resort, models: [], sources: [], snowLevels: [], stations: [] });
 
 function comparisonSnapshot(entry, resort, now) {
@@ -31,12 +32,13 @@ export function buildResortComparison(entries, now, { days = 1, nightChoice } = 
     const night = horizonForecast(data, now, horizon).nights[index];
     const params = new URLSearchParams({ night: selected.nightDate, compareDays: String(days), compareNight: selected.nightDate });
     if (index > 0) params.set('days', String(days));
-    const wholeInches = Math.ceil(night.estimate.blendedIn ?? 0);
-    return { resort, night, loading: !!entry.loading, failed: !!entry.failed,
-      fraction: Math.min(wholeInches / FULL_BAR_INCHES, 1),
+    const observation = stationObservation(data, resort);
+    return { resort, night, observation, loading: !!entry.loading, failed: !!entry.failed,
+      fraction: comparisonBarFraction(night.estimate.blendedIn),
+      observationFraction: comparisonBarFraction(observation.reading?.value),
       href: `/location/${resort.id}/snow-summary?${params}#${detailSection}` };
   });
-  return { now, days, nights, selected, maximum: FULL_BAR_INCHES, rows };
+  return { now, days, nights, selected, maximum: FULL_BAR_INCHES, heavy: HEAVY_DAILY_INCHES, rows };
 }
 
 function dailyCategory(day, models, snowLevels, wetElevation, current) {
