@@ -7,16 +7,6 @@ const icon = (name, className = '') => `<img class="${className}" src="/clone/ic
 const morningLabel = time => `${formatDate(time, { month: undefined, day: undefined })} ${formatDate(time, { month: undefined, weekday: undefined })}`;
 const resortElevation = resort => t('{0} ft', resort.elevationFt.toLocaleString('en-US'));
 
-function agreement(row) {
-  const n = row.night;
-  if (row.loading && !n.source) return t('Loading models…');
-  const word = { high: t('Agree'), moderate: t('Mixed'), low: t('Split') }[n.agreement.key];
-  const limited = !word && n.snow.count && n.forecastState === 'current';
-  const label = word || (n.agreement.label === t('Outdated') ? t('Outdated') : limited ? t('Limited') : t('Unavailable'));
-  const count = word || limited ? `<span class="resort-model-count"> · ${modelCountLabel(n.snow.count)}</span>` : '';
-  return `<span class="compare-sr-only">${t('Model agreement:')} </span><strong>${label}</strong>${count}`;
-}
-
 function quality(n) {
   if (n.forecastState === 'current' && n.snow.count >= 3 && n.estimate.median === 0 && n.snow.max > 0) {
     return { key: 'unknown', label: t('Snow uncertain') };
@@ -36,7 +26,16 @@ function amountLabel(n, value, loading) {
   return t('{0} {1}, blended snowfall{2}', spoken, depthUnitName(value), n.phase === 'remaining' ? t(' remaining') : '');
 }
 
-function resortRow(row) {
+function resortSnowfall({ value, showUnit, label, fraction, quality }) {
+  return `<div class="resort-figure" title="${escape(quality || label)}">
+      <strong class="resort-amount" data-snowfall-value="${escape(value)}" aria-label="${escape(label)}">${escape(value)}</strong>
+      ${showUnit ? `<span class="compare-unit" aria-hidden="true">${weatherUnit('in')}</span>` : ''}
+      ${quality ? `<span class="compare-sr-only">${escape(quality)}</span>` : ''}
+    </div>
+    <div class="resort-snow-track" aria-hidden="true"><div style="width:${fraction * 100}%"></div></div>`;
+}
+
+function resortRow(row, heavy) {
   const { resort, night: n } = row;
   const loading = row.loading && !n.source;
   const value = loading ? '—' : n.estimate.value;
@@ -47,18 +46,22 @@ function resortRow(row) {
     : n.estimate.blendedIn > 0 && q.key !== 'unknown' ? n.condition.transition : '';
   const showRange = n.forecastState === 'current' && n.snow.count >= 2 && (n.agreement.key === 'low' || !n.agreement.key);
   const range = showRange ? t('Model range: {0}', snowRange(n.snow)) : '';
+  const observed = snowBoardReading(row.observation, heavy);
   return `<li><a class="resort-row" id="compare-${resort.id}" href="${escape(row.href)}" data-resort-row="${resort.id}" data-snow-quality="${q.key}" aria-busy="${row.loading}">
     <div class="resort-identity"><h2 class="resort-name">${escape(resort.name)}</h2><p class="resort-point">${escape(resortElevation(resort))} · ${escape(t(resort.pointLabel))}</p></div>
-    <div class="resort-figure" title="${escape(q.label)}">
-      <strong class="resort-amount" data-snowfall-value="${escape(value)}" aria-label="${escape(amountLabel(n, value, loading))}">${escape(value)}</strong>${!loading && n.estimate.blendedIn !== null ? `<span class="compare-unit" aria-hidden="true">${weatherUnit('in')}</span>` : ''}
-      <span class="compare-sr-only">${escape(q.label)}</span>
-    </div>
-    <div class="resort-models">
-      <p class="resort-agreement" data-model-agreement="${n.agreement.key || 'unknown'}">${agreement(row)}</p>
+    <div class="resort-snowfall" data-snowfall-column="expected">
+      <span class="compare-sr-only">${t('Expecting Snowfall')}</span>
+      ${resortSnowfall({ value, showUnit: !loading && n.estimate.blendedIn !== null,
+        label: amountLabel(n, value, loading), fraction: row.fraction, quality: q.label })}
       ${range ? `<p class="resort-range">${escape(range)}</p>` : ''}
       ${note ? `<p class="resort-note">${escape(note)}</p>` : ''}
     </div>
-    <div class="resort-snow-track" aria-hidden="true"><div style="width:${row.fraction * 100}%"></div></div>
+    <div class="resort-snowfall" data-snowfall-column="past" data-observation-state="${observed.state}" data-observation-accumulation="${observed.accumulation}">
+      <span class="compare-sr-only">${t('Past 24h Snowfall')}</span>
+      ${resortSnowfall({ value: observed.amount ?? '—', showUnit: observed.amount !== null,
+        label: observed.title, fraction: row.observationFraction })}
+      ${observed.note ? `<p class="resort-reading-time" aria-hidden="true">${escape(observed.note)}</p>` : ''}
+    </div>
     ${icon('caret-right-bold', 'resort-chevron')}
   </a></li>`;
 }
@@ -76,8 +79,8 @@ export function renderComparison(board, selectedDay) {
       ${days > 1 ? `<nav class="compare-dates" aria-label="${t('Morning to compare')}">${board.nights.map(date => `<button id="compare-date-${date.nightDate}" data-compare-night="${date.nightDate}" aria-label="${formatDate(date.end)}" aria-pressed="${date.nightDate === n.nightDate}">${morningLabel(date.end)}</button>`).join('')}</nav>` : ''}
     </div>
     ${remaining || ending ? `<p class="compare-notice">${t('Already-fallen snow is unconfirmed.')}</p>` : ''}
-    <div class="compare-columns" aria-hidden="true"><span>${t('Mountain')}</span><span>${t('Snowfall')}</span><span>${t('Model agreement')}</span></div>
-  <ul class="resort-comparison-list" aria-label="${t('Resorts, overnight snowfall, model agreement and estimated quality')}">${board.rows.map(resortRow).join('')}</ul>
+    <div class="compare-columns" aria-hidden="true"><span>${t('Mountain')}</span><span>${t('Expecting Snowfall')}</span><span>${t('Past 24h Snowfall')}</span></div>
+    <ul class="resort-comparison-list" aria-label="${t('Resorts with forecast and past 24h snowfall')}">${board.rows.map(row => resortRow(row, board.heavy)).join('')}</ul>
     <div class="compare-metadata"><p>${t('Blended snowfall · estimated quality')} · ${t('Full bar at {0}', depthThreshold(board.maximum))}</p><p>${escape(freshness)}</p></div>
   </section>
   <div class="compare-foot">
@@ -86,9 +89,10 @@ export function renderComparison(board, selectedDay) {
     <p>${t('Personal new-snow preferences, estimated from each resort’s snow level and snowfall. Not measured surface conditions.')}</p>
     <p>${t('Excellent: at least {0} with Dry snow and no earlier Wet interval. Good: at least {1} with Dry/Normal snow. Gray indicates little or no new snow. Purple indicates Wet snow. Green indicates models support rain.', depthThreshold(5, true), depthThreshold(1, true))}</p>
     <p>${t('Snow uncertain: the middle model forecast is zero, but some models predict snow. Light snow: less than {0} of new snow. Uncertain or unavailable quality is also gray.', depthThreshold(1, true))}</p>
-    <p>${t('Agree, mixed and split describe High, Medium and Low model agreement about snowfall, not the probability of snow. Open a resort for exact model totals and condition rules.')}</p>
   </details>
-  <details id="compare-sources" class="compare-sources"><summary id="compare-sources-button"><span>${t('Sources & updates')}</span>${icon('caret-right-bold','compare-chevron')}</summary><ul>${board.rows.map(({ resort, night, failed }) => `<li><strong>${escape(resort.name)}</strong><span>${night.source?.fetchedAt ? t('{0} {1} {2} PT', night.forecastState === 'stale' ? t('Saved') : t('Collected'), formatDate(night.source.fetchedAt), formatTime(night.source.fetchedAt)) : t('No saved forecast')}${failed ? t(' · refresh failed') : ''}</span></li>`).join('')}</ul><p>${t('Model forecasts from')} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> ${t('(CC BY 4.0); snow levels from')} <a href="https://www.weather.gov/" target="_blank" rel="noreferrer">NWS</a>${t('. Snowfall uses an hourly weighted blend rounded up to whole {0}. Bars use whole-inch increments.', depthUnitName())}</p><p>${t('Collection runs on a schedule. This checks for newer saved forecasts.')}</p><button id="compare-refresh" data-compare-refresh aria-disabled="${board.rows.some(r => r.loading)}">${board.rows.some(r => r.loading) ? t('Checking…') : t('Check saved forecasts')}</button></details></div>`;
+  <details id="compare-sources" class="compare-sources"><summary id="compare-sources-button"><span>${t('Sources & updates')}</span>${icon('caret-right-bold','compare-chevron')}</summary><ul>${board.rows.map(({ resort, night, failed }) => `<li><strong>${escape(resort.name)}</strong><span>${night.source?.fetchedAt ? t('{0} {1} {2} PT', night.forecastState === 'stale' ? t('Saved') : t('Collected'), formatDate(night.source.fetchedAt), formatTime(night.source.fetchedAt)) : t('No saved forecast')}${failed ? t(' · refresh failed') : ''}</span></li>`).join('')}</ul><p>${t('Model forecasts from')} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> ${t('(CC BY 4.0); snow levels from')} <a href="https://www.weather.gov/" target="_blank" rel="noreferrer">NWS</a>${t('. Expected snowfall uses an hourly weighted blend rounded up to whole {0}. Both bars use whole-inch increments.', depthUnitName())}</p>
+    <p>${t('The 24h estimate is the latest NWAC snow depth minus the lowest depth in that window.')}</p>
+    <p>${t('Collection runs on a schedule. This checks for newer saved forecasts.')}</p><button id="compare-refresh" data-compare-refresh aria-disabled="${board.rows.some(r => r.loading)}">${board.rows.some(r => r.loading) ? t('Checking…') : t('Check saved forecasts')}</button></details></div>`;
 }
 
 export const rangeLabel = block => t('Days {0}–{1}', block.firstDay, block.lastDay);
@@ -126,23 +130,28 @@ export function renderTimelineDetail(board, selectedDay) {
     ${Number.isFinite(collected) ? `<p>${escape(t('Retrieved {0} {1} PT', formatDate(collected), formatTime(collected)))}</p>` : ''}`;
 }
 
-function timelineObservation(row, heavy) {
-  const { station, reading } = row.observation;
+function snowBoardReading({ station, reading }, heavy) {
   const amount = reading ? depthNumber(reading.value) : null;
   const accumulation = !reading ? 'unavailable' : reading.value > heavy ? 'heavy' : reading.value > 0 ? 'snow' : 'none';
   const observedAt = reading?.observedAt;
   const when = Number.isFinite(observedAt) ? formatTime(observedAt) : '';
   const compactTime = displayLanguage === 'en' ? when.replace(/(?::00)?\s*(AM|PM)$/i, (_, period) => period[0].toLowerCase()) : when;
-  const stale = reading?.state === 'stale';
+  const state = reading?.state || 'unavailable';
+  const stale = state === 'stale';
   const note = [compactTime, stale && t('Stale')].filter(Boolean).join(' · ');
   const title = [t('NWAC snow-board accumulation'), t(station.name),
     reading ? timelineUnit(amount) : t('No usable 24h snow-depth record'),
     reading && t('24h estimate'), reading && rangeTime(observedAt), stale && t('Stale reading'),
     accumulation === 'heavy' && conditionLabel('heavy', heavy)].filter(Boolean).join(' · ');
-  return `<div class="timeline-reading" data-observation-state="${reading?.state || 'unavailable'}" data-observation-accumulation="${accumulation}" title="${escape(title)}">
+  return { amount, state, accumulation, note, title };
+}
+
+function timelineObservation(row, heavy) {
+  const { amount, state, accumulation, note, title } = snowBoardReading(row.observation, heavy);
+  return `<div class="timeline-reading" data-observation-state="${state}" data-observation-accumulation="${accumulation}" title="${escape(title)}">
     <span class="compare-sr-only">${escape(title)}</span>
     <span class="timeline-reading-amount" aria-hidden="true">${amount === null ? '—' : depthMarkup(amount)}</span>
-    ${note ? `<small${stale ? ' class="timeline-stale"' : ''} aria-hidden="true">${escape(note)}</small>` : ''}
+    ${note ? `<small${state === 'stale' ? ' class="timeline-stale"' : ''} aria-hidden="true">${escape(note)}</small>` : ''}
   </div>`;
 }
 
