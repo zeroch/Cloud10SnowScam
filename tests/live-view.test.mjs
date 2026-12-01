@@ -252,12 +252,20 @@ test('precipitation grid distinguishes a dry interval from a missing one', () =>
   assert.match(snow, /title="[^"]* · 1 in" data-amount="0\.3">1<\/td>/);
 });
 
-test('precipitation window totals agree with the selected model and preserve incomplete horizons', () => {
+test('desktop window totals sum available hours and distinguish a dry hour from missing data', () => {
   const snapshot = data();
-  snapshot.models.push({ ...snapshot.models[0], id: 'b', label: 'Short model', points: snapshot.models[0].points.slice(0, 20) });
-  const html = view.precipitation(snapshot, { ...state, ids: ['a', 'b'], precipTotals: true });
-  assert.match(html, /data-model-total="a"[\s\S]*?36 in/);
-  assert.match(html, /data-model-total="b"[\s\S]*?Incomplete window/);
+  const model = snapshot.models[0];
+  const short = model.points.slice(0, 20).map((point, index) => index === 10 ? { ...point, precipIn: null } : point);
+  const dry = [{ ...model.points[1], snowIn: 0, precipIn: null }];
+  snapshot.models.push({ ...model, id: 'b', label: 'Short model', points: short },
+    { ...model, id: 'c', label: 'Dry hour', points: dry });
+  const html = view.precipitation(snapshot, { ...state, ids: ['a', 'b', 'c'], precipTotals: true });
+  const row = id => html.match(new RegExp(`data-model-total="${id}"[\\s\\S]*?</tr>`))?.[0] ?? '';
+
+  assert.match(row('a'), /<strong>36 in<\/strong>.*<strong>3\.60 in<\/strong>.*72 \/ 72<br>72 \/ 72/s);
+  assert.match(row('b'), /<strong>10 in<\/strong><small>Incomplete window<\/small>.*<strong>0\.90 in<\/strong><small>Incomplete window<\/small>.*19 \/ 72<br>18 \/ 72/s);
+  assert.match(row('c'), /<strong>0 in<\/strong>.*<strong>Unavailable<\/strong>.*1 \/ 72<br>0 \/ 72/s);
+  assert.match(html, /Totals add forecast amounts from the available hours\./);
 });
 
 test('stale snow forecasts cannot produce a favorable overnight headline', () => {
@@ -397,14 +405,14 @@ test('precipitation period selection preserves the real duration across the fall
   assert.equal((period.end - period.start) / H, 15);
 });
 
-test('phone precipitation totals retain missing-hour evidence for both snowfall and liquid precipitation', () => {
+test('phone window totals display partial amounts and their independent coverage', () => {
   const snapshot = data(); snapshot.models[0].points[12].precipIn = null;
   const html = view.precipitation(snapshot, { ...state, precipTotals: true });
   const mobile = html.match(/<div class="live-totals-mobile">([\s\S]*?)<!-- end mobile totals -->/)?.[1];
   assert.ok(mobile, 'phone totals are present');
-  assert.match(mobile, /36 in/);
-  assert.match(mobile, /71\/72 hours/);
-  assert.match(mobile, /Unavailable/);
+  assert.match(mobile, /36 in<small>72\/72 hours<\/small>/);
+  assert.match(mobile, /3\.55 in<small>71\/72 hours · incomplete<\/small>/);
+  assert.doesNotMatch(mobile, /Unavailable/);
 });
 
 test('Tomorrow leads with forecast facts and keeps detailed model evidence in a closed disclosure', () => {
