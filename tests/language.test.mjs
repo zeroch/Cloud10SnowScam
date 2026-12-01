@@ -95,13 +95,13 @@ test('switching languages preserves forecasts, comparison links and Pacific date
   const boundary = Date.parse('2026-11-01T06:30Z'); // Still Saturday in Washington.
   setDisplayLanguage('zh-CN', chinese);
   assert.deepEqual(facts(board()), expected);
-  assert.match(renderComparison(board()), /雪场对比/);
+  assert.match(renderComparison(board()), /选择要比较的清晨/);
   assert.match(formatDate(boundary), /10月31日/);
   assert.equal(isPacificWeekend(boundary), true);
   assert.equal(formatTime(boundary), '23:30');
   assert.equal(t('Model range: {0}', '$&'), '模型预测范围：$&');
   setDisplayLanguage('en');
-  assert.match(renderComparison(board()), /Compare resorts/);
+  assert.match(renderComparison(board()), /Morning to compare/);
   assert.match(formatDate(boundary), /Sat, Oct 31/);
 });
 

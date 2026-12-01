@@ -17,16 +17,17 @@ const view = await readFile(new URL('../public/clone/resort-comparison-view.mjs'
 const resolved = view.replaceAll(/from '\/lib\/([^']+)'/g, (_, file) => "from '" + new URL('../src/' + file, import.meta.url).href + "'");
 const { renderComparison, renderTimelineDetail } = await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'));
 
-test('Today and Overview replace the forecast window picker', () => {
+test('Today and Overview use one page heading and switch outside the forecast panels', async () => {
+  const shell = await readFile(new URL('../public/clone/resort-comparison.html', import.meta.url), 'utf8');
   const today = renderComparison(comparison.buildResortComparison(resortTimelineFixture(), NOW));
   const overview = renderComparison(timeline());
-  const tags = html => [...html.matchAll(/<button[^>]*data-compare-view="[^"]+"[^>]*aria-pressed="(true|false)"[^>]*>([^<]+)<\/button>/g)]
-    .map(([, selected, label]) => [label, selected === 'true']);
-
-  assert.deepEqual(tags(today), [['Today', true], ['Overview', false]]);
-  assert.deepEqual(tags(overview), [['Today', false], ['Overview', true]]);
-  assert.match(today, /class="compare-toolbar">\s*<div class="compare-controls">\s*<nav class="compare-view-switch"/);
+  assert.match(shell, /<header class="compare-title club-landscape">\s*<h1 id="comparison-heading">Compare resorts<\/h1>[\s\S]*?data-compare-view="am"[\s\S]*?data-compare-view="15d"[\s\S]*?<\/header>\s*<div id="resort-comparison">/);
+  assert.doesNotMatch(today + overview, /id="comparison-heading"|data-compare-view=/);
   assert.doesNotMatch(today, /Choose a forecast window|data-compare-days=/);
+  for (const panel of [today, overview]) {
+    assert.match(panel, /class="resort-name">(?:<a[^>]+>)?Crystal Mountain/);
+    assert.match(panel, /class="resort-point"[^>]*>5,600 ft/);
+  }
 });
 
 test('each five-day subtotal uses the color with the most snowfall inches', () => {
@@ -105,12 +106,33 @@ test('zero, missing coverage, and stale observations keep separate evidence behi
   assert.equal(rows[3].observation.reading.value, 2);
   const html = renderComparison(timeline(entries));
   assert.match(html, /Days 1–5 · 5 inches · 4 of 5 days available/);
-  assert.match(html, /aria-hidden="true">5″\*<\/span>/);
+  assert.match(html, /aria-hidden="true">5 <span class="compare-unit">in<\/span>\*<\/span>/);
   assert.doesNotMatch(html, /Daily amounts under|An asterisk marks a subtotal/);
   assert.match(html, /Forecast unavailable/);
-  assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span aria-hidden="true">—<\/span>/);
+  assert.match(html, /data-observation-state="unavailable"[^>]*No usable 24h snow-depth record[^>]*>\s*<span[^>]*>[^<]*<\/span>\s*<span class="timeline-reading-amount" aria-hidden="true">—<\/span>/);
   assert.match(html, /Stale/);
   assert.match(html, /data-available="false"[^>]*aria-label="[^"]*Incomplete snowfall coverage[^"]*"[^>]*>\s*<span[^>]*>\s*<span[^>]*><\/span><span class="timeline-day-value">—<\/span>/);
+});
+
+test('snow board colors follow depth gain and the visible note gives the observation time', ctx => {
+  ctx.after(() => setDisplayUnits({}));
+  const entries = resortTimelineFixture();
+  entries.stevenspass.data.morning.station.depthGain24h.value = 7.01;
+  entries.crystalmountain.data.morning.station.depthGain24h.value = 7;
+  entries.mtbaker.data.morning.station.depthGain24h.value = 0;
+
+  const readings = () => [...renderComparison(timeline(entries)).matchAll(/<div class="timeline-reading"[^>]*>[\s\S]*?<\/div>/g)]
+    .map(([markup]) => markup);
+  const cells = readings();
+  const colors = cells => cells.map(markup => markup.match(/data-observation-accumulation="([^"]*)"/)?.[1]);
+  assert.deepEqual(colors(cells), ['heavy', 'snow', 'unavailable', 'none']);
+  const notes = cells.flatMap(markup => [...markup.matchAll(/<small[^>]*>([^<]*)<\/small>/g)].map(([, text]) => text));
+  assert.deepEqual(notes, ['2p', '2p', '9:30a · Stale']);
+
+  setDisplayUnits({ depth: 'cm' });
+  const metric = readings();
+  assert.deepEqual(colors(metric), colors(cells));
+  assert.match(metric[0], />17\.8054 <span class="compare-unit">cm<\/span>/);
 });
 
 test('the 15-day view renders one date axis and localized units at an equivalent bar scale', () => {
@@ -121,7 +143,7 @@ test('the 15-day view renders one date axis and localized units at an equivalent
   assert.match(html, /Days 11–15/);
   assert.equal((html.match(/data-timeline-date=/g) || []).length, 15);
   assert.match(html, /4 pm the previous day to 4 pm/);
-  assert.match(html, /15″/);
+  assert.match(html, /15 <span class="compare-unit">in<\/span>/);
   assert.match(html, /10 in/);
   assert.match(html, /class="timeline-observed-label">Snow board<\/span>/);
   assert.match(html, /NWAC snow-board accumulation · Brooks · 1 inch · 24h estimate/);
@@ -133,7 +155,7 @@ test('the 15-day view renders one date axis and localized units at an equivalent
     assert.match(translated, /第 6 至 10 天/);
     assert.match(translated, /class="timeline-observed-label">测雪板<\/span>/);
     assert.match(translated, /25\.4 厘米/);
-    assert.match(translated, /40\s?厘米/);
+    assert.match(translated, /40 <span class="compare-unit">厘米<\/span>/);
     const heights = page => [...page.matchAll(/--timeline-bar-height:([\d.]+)%/g)].map(match => match[1]);
     assert.equal(heights(html).length, 60);
     assert.deepEqual(heights(translated), heights(html));

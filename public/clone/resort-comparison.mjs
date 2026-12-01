@@ -4,7 +4,9 @@ import { buildResortComparison, buildResortTimeline, createResortComparisonClien
 import { comparisonStage } from '/lib/navigation.mjs';
 import { rangeLabel, renderComparison, renderTimelineDetail } from './resort-comparison-view.mjs';
 
+const main = document.getElementById('live-overnight');
 const root = document.getElementById('resort-comparison');
+const viewButtons = main.querySelectorAll('[data-compare-view]');
 let entries = {}, options, timelineBoard, selectedDay;
 
 function readUrl() {
@@ -13,6 +15,9 @@ function readUrl() {
   const mode = view === '15d' ? '15d' : 'am';
   const days = view === 'outlook' ? 5 : view === '3days' ? 3 : 1;
   options = { mode, days, nightChoice: params.get('night'), stage: comparisonStage(params.get('stage')) };
+  for (const button of viewButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.compareView === mode));
+  }
 }
 
 const scrollport = () => root.querySelector('#timeline-scroll');
@@ -76,7 +81,6 @@ function render() {
   const board = timeline ? buildResortTimeline(entries, now, options) : buildResortComparison(entries, now, options);
   if (timeline && timelineBoard?.days[0].calendarStart !== board.days[0].calendarStart) selectedDay = null;
   timelineBoard = timeline ? board : null;
-  document.body.dataset.compareMode = options.mode;
   root.innerHTML = renderComparison(board, selectedDay);
   updateLanguageLinks(root);
   configureTimeline(scrollport());
@@ -98,7 +102,7 @@ function changeDayDetail(button) {
 }
 
 const refresh = createResortComparisonClient({ onUpdate: data => { entries = data; render(); } });
-root.addEventListener('click', event => {
+main.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.hasAttribute('data-compare-refresh')) { if (button.getAttribute('aria-disabled') !== 'true') refresh(true); return; }
@@ -116,7 +120,6 @@ root.addEventListener('click', event => {
   url.hash = 'live-overnight';
   if (url.href !== location.href) history.pushState(null, '', url);
   readUrl(); render();
-  if (view) document.getElementById(button.id).scrollIntoView({ block: 'nearest' });
 });
 const menu = document.getElementById('compare-menu'), links = document.getElementById('compare-menu-links');
 menu.addEventListener('click', () => { const open = menu.getAttribute('aria-expanded') !== 'true'; menu.setAttribute('aria-expanded', String(open)); links.hidden = !open; });
