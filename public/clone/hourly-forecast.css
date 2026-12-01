@@ -68,9 +68,6 @@
 .hourly-scroll .hourly-midnight { box-shadow: inset 1px 0 var(--club-rule), inset 0 -1px var(--club-wash); }
 .hourly-scroll .hourly-day + .hourly-day { box-shadow: inset 1px 0 var(--club-rule); }
 
-.hourly-card [data-level-band="blue"] { --swatch: #3476b2; --band-ink: #164c7d; --band-fill: #dfedfe; }
-.hourly-card [data-level-band="purple"] { --swatch: #8552ae; --band-ink: #633387; --band-fill: #efe5fb; }
-.hourly-card [data-level-band="green"] { --swatch: #2b8051; --band-ink: #1e5c36; --band-fill: #e0f1e6; }
 .hourly-card td:is([data-level-band="blue"], [data-level-band="purple"], [data-level-band="green"]) {
   color: var(--band-ink); background: var(--band-fill); font-weight: 700;
 }

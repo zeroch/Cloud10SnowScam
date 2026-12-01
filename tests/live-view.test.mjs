@@ -146,7 +146,7 @@ test('chart inspection rounds snowfall up while preserving zero, missing and liq
   assert.equal(metricValue(.39, 'precip'), '0.39 in');
 });
 
-test('daily and chart displays convert temperature and precipitation independently', ctx => {
+test('daily temperatures and precipitation charts use their selected display units', ctx => {
   ctx.after(() => setDisplayUnits({}));
   const snapshot = data();
   const temperatures = new Map([[0, 68], [1, 25], [2, 20], [17, 32]]);
@@ -163,7 +163,7 @@ test('daily and chart displays convert temperature and precipitation independent
 
   setDisplayUnits({ temperature: 'C' });
   assert.deepEqual(highs(daily()), ['-2', '0', '—']);
-  assert.match(daily(), /High temp<br>°C/);
+  assert.match(daily(), /Temperature<br>°C/);
   assert.equal(metricValue(32, 'temperature'), '0 °C');
   assert.equal(metricValue(-40, 'temperature'), '-40 °C');
   assert.equal(metricValue(.5, 'precip'), '0.50 in');
@@ -174,10 +174,30 @@ test('daily and chart displays convert temperature and precipitation independent
   assert.equal(metricValue(null, 'snow'), 'Unavailable');
   const fahrenheit = daily();
   assert.deepEqual(highs(fahrenheit), ['28', '32', '—']);
-  assert.match(fahrenheit, /High temp<br>°F/);
-  assert.match(fahrenheit, /Liquid precip<br>cm/);
+  assert.match(fahrenheit, /Temperature<br>°F/);
+  assert.doesNotMatch(fahrenheit, /Liquid precip/);
   const cells = view.precipitation(snapshot, { ...state, precipField: 'precipIn', precipHours: 6, precipPeriod: 'all' });
   assert.match(cells, /0\.762 cm[^>]*data-amount="0\.3">0\.76<\/td>/);
+});
+
+test('daily wind and gust show the period maximum while cloud uses the most common value', () => {
+  const snapshot = data();
+  const point = (hour, windMph, gustMph, cloudPct) => ({ time: now + hour * H, windMph, gustMph, cloudPct });
+  snapshot.models = [
+    { ...snapshot.models[0], points: [
+      point(1, 2.6, 5, 0), point(2, 8, 5, 0), point(3, 9, 13, 50),
+      point(4, 10, 19, 60), point(5, 11, 19, 70), point(17, 0, null, 0), point(18, null, null, 100),
+    ] },
+    { id: 'b', label: 'Model B', points: [point(1, 13.6, 20.8, 0), point(2, 3.4, null, 80)] },
+    { id: 'c', label: 'Model C', points: [1, 2, 3, 4].map(hour => point(hour, 41, 41, 41)) },
+  ];
+  const html = view.daily(snapshot, { ...state, start: now, end: now + 25 * H, ids: ['a', 'b'] });
+  const values = [...html.matchAll(/<tr class="[^"]*">([\s\S]*?)<\/tr>/g)]
+    .map(([, row]) => [...row.matchAll(/<td>([^<]*)<\/td>/g)].map(([, value]) => value));
+
+  assert.deepEqual(values, [['14', '21', '0'], ['0', '—', '50'], ['—', '—', '—']]);
+  assert.match(html, /Wind<br>mph<\/th><th scope="col">Gust<br>mph<\/th><th scope="col">Cloud<br>%/);
+  assert.doesNotMatch(html, /Liquid precip/);
 });
 
 test('coverage identifies missing values for the selected variable', () => {
@@ -190,10 +210,10 @@ test('coverage identifies missing values for the selected variable', () => {
   assert.match(view.comparison(snapshot, state).replace(/<[^>]+>/g, ''), /Model A · ends Mon, Jan 5 1:00 AM PT/);
 });
 
-test('day/night forecast shows NWS freshness beside its separate values', () => {
+test('day/night forecast shows saved snow levels as plain elevations', () => {
   const html = view.daily(data(), state);
-  assert.match(html, /NWS snow level · stale/i);
-  assert.match(html, /live-warning/);
+  assert.match(html, /data-level-band="blue"><strong>2,000 ft<\/strong><\/td>/);
+  assert.doesNotMatch(html, /NWS snow level|live-warning/);
 });
 
 test('precipitation grid distinguishes a dry interval from a missing one', () => {
@@ -321,13 +341,14 @@ test('snow-level mode identifies NWS before the plot and disables the model filt
   assert.match(html, /[Mm]odel selection does not apply/);
 });
 
-test('the scrollable daily table keeps snowfall and NWS coverage together without turning a trace into zero', () => {
+test('the scrollable daily table keeps snowfall and snow levels together without turning a trace into zero', () => {
   const snapshot = data(); snapshot.models[0].points.forEach(p => { p.snowIn = .00001; });
   snapshot.snowLevels = [{ start: now + 3 * H, end: now + 4 * H, feet: 2500 }];
   const html = view.daily(snapshot, state);
   assert.match(html, /aria-label="Full day and night forecast table, scroll horizontally"/);
   assert.match(html, /<strong>1″<\/strong>/);
-  assert.match(html, /Partial coverage/);
+  assert.match(html, /data-level-band="blue"><strong>2,500 ft<\/strong><\/td>/);
+  assert.match(html, /aria-label="Snow level unavailable">—<\/td>/);
   assert.match(html, /Snowfall[\s\S]*?Snow level/);
 });
 
@@ -538,34 +559,109 @@ test('daily snowfall presents the full-period range without model counts in the 
   assert.match(cell(['0', '2']), /<strong>0–4 cm<\/strong>/);
 });
 
-test('daily snow level compares the NWS range with the resort forecast elevation', () => {
+test('daily snowfall uses snow-type squares and keeps dry and missing periods unmarked', ctx => {
+  ctx.after(() => setDisplayLanguage('en'));
+  const snapshot = data(), end = now + 16 * H;
+  const options = { ...state, start: now, end };
+  function render(level, inches, liquid) {
+    snapshot.snowLevels = [{ start: now, end, feet: level }];
+    for (const point of snapshot.models[0].points) {
+      point.snowIn = inches === null ? null : inches / 16;
+      point.precipIn = liquid / 16;
+    }
+    return view.daily(snapshot, options);
+  }
+  const cell = html => html.match(/<td class="live-daily-snow"[\s\S]*?<\/td>/)[0];
+  for (const [level, inches, liquid, type, label] of [
+    [5600, 0, 0.4, 'rain', 'Rain'],
+    [4500, 2, 0.4, 'wet', 'Wet snow'],
+    [5500, 9, 0.4, 'wet', 'Wet snow'],
+    [4400, 8, 0.4, 'snow', 'Snow'],
+    [4400, 8.1, 0.4, 'super', 'Super snow'],
+  ]) {
+    const html = render(level, inches, liquid);
+    assert.match(cell(html), new RegExp(`data-snow-type="${type}"[^>]*aria-label="${label}"`));
+    assert.doesNotMatch(cell(html), /live-snow-track|live-daily-snowbar/);
+  }
+  assert.doesNotMatch(cell(render(5600, 0, 0)), /data-snow-type/);
+  assert.doesNotMatch(cell(render(null, 2, 0.4)), /data-snow-type/);
+  const missing = cell(render(4400, null, 0.4));
+  assert.match(missing, /Unavailable/);
+  assert.doesNotMatch(missing, /data-snow-type/);
+
+  setDisplayLanguage('zh-CN', chinese);
+  const html = render(4400, 9, 0.4);
+  assert.match(cell(html), /aria-label="强降雪"/);
+  assert.match(html, /class="live-snow-type-key"/);
+});
+
+const dailyLevelCells = html => html.match(/<td class="live-daily-level"[\s\S]*?<\/td>/g) ?? [];
+
+test('daily snow level shows one color-coded median for the hours with data', () => {
   const snapshot = data(), start = Date.parse('2026-01-05T02:00Z');
   snapshot.resort.id = 'crystalmountain';
-  snapshot.sources[1].status = 'fresh';
-  const options = { ...state, start, end: start + 12 * H };
-  const intervals = (low, high) => [
-    { start, end: start + 6 * H, feet: low },
-    { start: start + 6 * H, end: start + 12 * H, feet: high },
+  const end = start + 12 * H;
+  const render = () => view.daily(snapshot, { ...state, start, end });
+  const cell = () => dailyLevelCells(render())[0];
+  const halves = (first, second) => [
+    { start, end: start + 6 * H, feet: first },
+    { start: start + 6 * H, end, feet: second },
   ];
-  snapshot.snowLevels = intervals(2800, 3300);
-  let html = view.daily(snapshot, options);
-  assert.match(html, /vs 5,600 ft · NWS/);
-  assert.match(html, /Below point[\s\S]*?2,800–3,300 ft/);
-  assert.match(html, /forecast point.*not the resort base/i);
-  snapshot.snowLevels = intervals(6000, 6300);
-  assert.match(view.daily(snapshot, options), /Above point/);
-  snapshot.snowLevels = intervals(5000, 6000);
-  assert.match(view.daily(snapshot, options), /Crosses point/);
-  snapshot.snowLevels = intervals(5555, 5599);
-  assert.match(view.daily(snapshot, options), /Near point/);
-  snapshot.snowLevels = intervals(2800, 3300).slice(0, 1);
-  html = view.daily(snapshot, options);
-  assert.match(html, /Partial coverage[\s\S]*?2,800 ft in available hours · Below point/);
+
+  snapshot.snowLevels = [
+    { start, end: start + H, feet: 5600 },
+    { start: start + H, end: end - H, feet: 4400 },
+    { start: end - H, end, feet: 7000 },
+  ];
+  assert.match(cell(), /data-level-band="blue"><strong>4,400 ft<\/strong><\/td>$/);
+  assert.match(render(), /class="live-daily-level-heading">Snow level<\/th>/);
+  assert.doesNotMatch(render(), /NWS snow level|Model estimates fill NWS gaps/);
+
+  snapshot.snowLevels = halves(4300, 4700);
+  assert.match(cell(), /data-level-band="purple"><strong>4,500 ft<\/strong><\/td>$/);
+  snapshot.snowLevels = halves(5100, 5900);
+  assert.match(cell(), /data-level-band="purple"><strong>5,500 ft<\/strong><\/td>$/);
+  snapshot.snowLevels = halves(5555, 5599);
+  assert.match(cell(), /data-level-band="green"><strong>5,600 ft<\/strong><\/td>$/);
+
+  snapshot.snowLevels = [{ start, end: start + H, feet: 0 }];
+  assert.match(cell(), /data-level-band="blue"><strong>0 ft<\/strong><\/td>$/);
   snapshot.snowLevels = [];
-  assert.match(view.daily(snapshot, options), /Unavailable[\s\S]*?No NWS coverage/);
-  snapshot.snowLevels = intervals(2800, 3300);
-  snapshot.sources[1].status = 'stale';
-  assert.match(view.daily(snapshot, options), /2,800–3,300 ft · saved NWS forecast/);
+  assert.match(cell(), /aria-label="Snow level unavailable">—<\/td>$/);
+});
+
+test('daily snow level uses the wet-bulb formula through the GFS horizon', ctx => {
+  ctx.after(() => setDisplayLanguage('en'));
+  const snapshot = data();
+  const start = Date.parse('2026-01-15T00:00Z'); // Jan 14, 4 p.m. Pacific
+  snapshot.resort = RESORT;
+  snapshot.sources[1].status = 'fresh';
+  // Two half-hour NWS intervals have the weight of one hour and override IFS there.
+  snapshot.snowLevels = [
+    { start, end: start + H / 2, feet: 4000 },
+    { start: start + H / 2, end: start + H, feet: 4000 },
+  ];
+  const gfs = Array.from({ length: 24 }, (_, i) => ({
+    time: start + i * H, wetBulbF: i === 2 ? 31.1 : i < 16 ? null : 36.5,
+  }));
+  snapshot.models = [
+    { id: 'ecmwf_ifs025', points: [52, 31.1, 34.8].map((wetBulbF, i) => ({ time: start + i * H, wetBulbF })) },
+    { id: 'gfs_hrrr', points: [{ time: start + H, wetBulbF: 34.7 }] },
+    { id: 'gfs_global', points: gfs },
+  ];
+  const options = { ...state, ids: [], start, end: start + 24 * H };
+  const cells = () => dailyLevelCells(view.daily(snapshot, options));
+  assert.match(cells()[0], /data-level-band="purple"><strong>4,800 ft<\/strong><\/td>$/);
+  assert.match(cells()[1], /data-level-band="green"><strong>5,800 ft<\/strong><\/td>$/);
+  setDisplayLanguage('zh-CN', chinese);
+  assert.match(cells()[1], /<strong>5,800 英尺<\/strong><\/td>$/);
+  setDisplayLanguage('en');
+  gfs[18].wetBulbF = null;
+  assert.match(cells()[1], /<strong>5,800 ft<\/strong><\/td>$/);
+  // Older collected snapshots do not carry the optional GFS field.
+  gfs.forEach(point => delete point.wetBulbF);
+  assert.match(cells()[0], /<strong>4,800 ft<\/strong><\/td>$/);
+  assert.match(cells()[1], /aria-label="Snow level unavailable">—<\/td>$/);
 });
 
 test('daily marks a range unavailable when only the blended hours cover a period', () => {

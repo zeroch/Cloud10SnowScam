@@ -47,13 +47,15 @@ for resort in resorts:
     assert status == 200
     data = json.loads(body)
     assert data["resort"]["id"] == resort_id and len(data["models"]) == 5
-    assert all(len(model["points"]) == 384 for model in data["models"]), resort_id
+    hours = len(data["models"][0]["points"])
+    # Forecast snapshots have 16 forecast days and can include two past UTC days.
+    assert hours in (384, 432) and all(len(model["points"]) == hours for model in data["models"]), resort_id
     assert data["advice"] and data["snowLevels"] and data["morning"]["road"]["passName"], resort_id
     station = data["morning"]["station"]
     assert any(station.get(k, None) and station[k].get("observedAt") for k in ["depth", "temperature", "snowfall24h"]), resort_id
     sources = {s["id"]: {"status": s["status"], "fetchedAt": s["fetchedAt"]} for s in data["sources"]
                if s["id"] in ("forecast", "nws", "nwac", "wsdot")}
-    records.append({"resort": resort_id, "models": len(data["models"]), "hours": 384, "station": station["name"],
+    records.append({"resort": resort_id, "models": len(data["models"]), "hours": hours, "station": station["name"],
                     "road": data["morning"]["road"]["passName"], "sources": sources})
 assert fetch("/api/dashboard?resort=mtbaker")[0] == 200
 assert fetch("/location/unknown/snow-summary")[0] == 404

@@ -109,16 +109,32 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
 .cloud-page .live-daily .live-daily-period small{font-size:11px}
 .cloud-page .live-daily small{font-size:11px;line-height:1.35}
 .cloud-page .live-daily-temperature{font-size:16px;color:#283744}
-.cloud-page .live-daily-snow{--snow-track-width:40px;min-width:180px;font-variant-numeric:tabular-nums}
-.cloud-page .live-snow-cell{border:0;padding:2px 0;display:grid;grid-template-columns:minmax(var(--snow-track-width),1fr) max-content minmax(var(--snow-track-width),1fr);column-gap:8px;align-items:center;text-align:center}
-.cloud-page .live-snow-track{width:var(--snow-track-width);height:10px;background:#dce9ef;border-radius:3px;overflow:hidden}
-.cloud-page .live-daily-snowbar{position:static;width:calc(var(--snow-fraction) * 100%);height:100%;background:#287fba;border-radius:3px}
-.cloud-page .live-snow-cell strong{color:#287fba!important;font-size:16px;white-space:nowrap}
-.cloud-page .live-daily-snow[data-no-snow="true"] .live-snow-cell strong{color:#65717e!important}
-.cloud-page .live-daily-snow[data-snow-available="false"] .live-snow-track{background:transparent;border:1px dashed #91a8b4}
-.cloud-page .live-daily-level,.cloud-page .live-daily thead .live-daily-level-heading{text-align:left}
+.cloud-page .live-daily :is(.live-daily-snow,.live-daily-snow-heading){width:1%}
+.cloud-page .live-daily-snow{font-variant-numeric:tabular-nums}
+.cloud-page .live-snow-cell{
+  min-height:36px;display:grid;grid-template-columns:10px minmax(max-content,1fr) 10px;column-gap:8px;align-items:center
+}
+.cloud-page .live-snow-cell > strong{grid-area:1/2;justify-self:center;color:#195b8d;font-size:16px;white-space:nowrap}
+.cloud-page .live-snow-cell > .live-snow-type{grid-area:1/1}
+.cloud-page .live-daily-snow[data-no-snow="true"] .live-snow-cell strong{color:#65717e}
+.live-snow-type{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--snow-type-color)}
+.live-snow-type[data-snow-type="rain"]{--snow-type-color:#247741}
+.live-snow-type[data-snow-type="wet"]{--snow-type-color:#7955ae}
+.live-snow-type[data-snow-type="snow"]{--snow-type-color:#287fba}
+.live-snow-type[data-snow-type="super"]{--snow-type-color:#b85d00}
+.live-snow-type-key{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0;padding:0;list-style:none;font-size:13px;color:var(--club-secondary)}
+.live-snow-type-key li{display:inline-flex;align-items:center;gap:6px}
+/* Let the snow-level readings set their shared column width. */
+.cloud-page .live-daily-level,.cloud-page .live-daily thead .live-daily-level-heading{width:1%;text-align:left}
+.cloud-page .live-daily thead .live-daily-level-heading{white-space:normal}
 .cloud-page .live-daily-level{font-variant-numeric:tabular-nums}
-.cloud-page .live-daily-level strong{color:#283744;font-size:14px}
+:is(.hourly-card, .live-daily) [data-level-band="blue"] { --swatch: #3476b2; --band-ink: #164c7d; --band-fill: #dfedfe; }
+:is(.hourly-card, .live-daily) [data-level-band="purple"] { --swatch: #8552ae; --band-ink: #633387; --band-fill: #efe5fb; }
+:is(.hourly-card, .live-daily) [data-level-band="green"] { --swatch: #2b8051; --band-ink: #1e5c36; --band-fill: #e0f1e6; }
+.cloud-page .live-daily-level strong{
+  display:block;padding:3px 8px;border-radius:4px;
+  color:var(--band-ink);background:var(--band-fill);font-size:14px;line-height:1.4;text-align:right;white-space:nowrap
+}
 .cloud-page .live-night-row{background:#f7f8f9}
 .forecast-chart-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px}
 .forecast-chart-toolbar .live-primary-metrics{display:flex;gap:8px;margin:0;flex:1 1 auto}
@@ -248,13 +264,12 @@ body[data-live] #pageContent.cloud-page>.cloud-evidence-nav{display:flex;gap:24p
  .cloud-page .live-daily .live-daily-period{min-width:60px}
  .cloud-page .live-daily .live-daily-period span{font-size:13px}
  .cloud-page .live-daily .live-daily-period small{font-size:10px}
- .cloud-page .live-daily-snow{--snow-track-width:28px;min-width:160px}
  .cloud-page .live-snow-cell strong{font-size:14px}
  .cloud-page .live-daily thead th{font-size:12px}
  .cloud-page .live-daily small{font-size:10px}
 }
 
-.cloud-page .live-daily-snow[data-snow-available="false"] .live-snow-cell strong{color:#65717e!important;font-weight:400}
+.cloud-page .live-daily-snow[data-snow-available="false"] .live-snow-cell strong{color:#65717e;font-weight:400}
 .cloud-page .live-table-scroll{position:relative}
 
 .forecast-precip-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}

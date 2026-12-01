@@ -51,7 +51,6 @@ html { scroll-padding-top:0 }
 .cloud-page .live-data-details summary { min-height:44px;font-size:14px;color:var(--cloud-teal);line-height:1.5;padding:8px 0 }
 .live-daily-mobile,.live-totals-mobile { display:none }
 .cloud-page .live-daily small { font-size:12px;line-height:1.4;color:var(--cloud-muted) }
-.cloud-page .live-daily th:nth-child(4),.cloud-page .live-daily td:nth-last-child(6) { white-space:normal;min-width:150px }
 .live-period-card { border:1px solid var(--cloud-line);border-radius:8px;padding:14px 12px;background:white;margin:12px 0;font-variant-numeric:tabular-nums }
 .live-period-card.live-period-night { border-left:3px solid var(--cloud-teal);background:#f6fafb }
 .live-period-card header h3 { font-size:16px;font-weight:600;color:var(--cloud-ink);line-height:1.4;margin:0 }
