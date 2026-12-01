@@ -424,9 +424,8 @@ function comparisonMeta(data, state, nws) {
 export function cumulativeCoverage(line, times) {
   if (!line.cutoff) return '';
   const { afterIndex, resumeIndex } = line.cutoff;
-  const last = timestamp(times[afterIndex]);
-  if (resumeIndex !== null) return t('Gap after {0} · next available hour ends {1}', last, timestamp(times[resumeIndex]));
-  return finite(line.values[afterIndex]) ? t('Coverage ends {0}', last) : t('No data for this window');
+  if (resumeIndex === null) return finite(line.values[afterIndex]) ? '' : t('No data for this window');
+  return t('Gap after {0} · next available hour ends {1}', timestamp(times[afterIndex]), timestamp(times[resumeIndex]));
 }
 
 function comparisonLegend(series) {

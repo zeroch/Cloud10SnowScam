@@ -62,7 +62,8 @@ export function drawComparison(container, chart, metric, index, inspect) {
     if (line.cutoff && finite(line.values[line.cutoff.afterIndex])) {
       const { afterIndex, resumeIndex } = line.cutoff;
       const gap = resumeIndex !== null;
-      cutoffMarkers += `<circle data-coverage-end="${gap ? 'gap' : 'horizon'}" cx="${x(afterIndex)}" cy="${y(plotValue(line.values[afterIndex]))}" r="4" fill="${gap ? 'white' : line.color}" stroke="${line.color}" stroke-width="2"><title>${escape(line.label)} · ${escape(cumulativeCoverage(line, chart.times))}</title></circle>`;
+      const tooltip = gap ? `<title>${escape(line.label)} · ${escape(cumulativeCoverage(line, chart.times))}</title>` : '';
+      cutoffMarkers += `<circle data-coverage-end="${gap ? 'gap' : 'horizon'}" cx="${x(afterIndex)}" cy="${y(plotValue(line.values[afterIndex]))}" r="4" fill="${gap ? 'white' : line.color}" stroke="${line.color}" stroke-width="2">${tooltip}</circle>`;
     }
   }
   markup += cutoffMarkers;

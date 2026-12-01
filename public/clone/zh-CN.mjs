@@ -397,7 +397,6 @@ export default {
   "full window": "覆盖整个时段",
   "ends {0}": "截至 {0}",
   "Gap after {0} · next available hour ends {1}": "{0} 后缺少数据 · 下一个有数据的小时截至 {1}",
-  "Coverage ends {0}": "数据覆盖截至 {0}",
   "{0} this hour · total unavailable": "本小时 {0} · 暂无累计总量",
   "incomplete window": "时段覆盖不完整",
   "Shading marks 4 pm–8 am Pacific. Gaps mark missing data.": "阴影表示太平洋时间 16:00 至次日 08:00。断线表示数据缺失。",

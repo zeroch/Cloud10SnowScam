@@ -219,13 +219,14 @@ test('cumulative chart marks a gap and an early coverage ending and exposes late
   const options = { ...state, ids: ['a', 'b'] };
   const legend = view.comparison(snapshot, options).split('<details id="chart-reading-guide"')[0];
   assert.match(legend, /Gap after Mon, Jan 5 1:00 AM PT · next available hour ends Mon, Jan 5 3:00 AM PT/);
-  assert.match(legend, /Coverage ends Mon, Jan 5 11:00 AM PT/);
+  assert.doesNotMatch(legend, /Coverage ends/);
 
   const chart = comparisonSeries(snapshot, options.ids, 'snow', state.start, state.end);
   const container = { clientWidth: 600, innerHTML: '', querySelector: () => ({ addEventListener() {} }) };
   drawComparison(container, chart, 'snow', 0, () => {});
   assert.match(container.innerHTML, /data-coverage-end="gap"/);
   assert.match(container.innerHTML, /data-coverage-end="horizon"/);
+  assert.doesNotMatch(container.innerHTML, /Coverage ends/);
   assert.equal(comparisonReading(chart.lines[0], 10, 'snow'), 'Unavailable');
   assert.equal(comparisonReading(chart.lines[0], 11, 'snow'), '0.031 in this hour · total unavailable');
   assert.equal(comparisonReading(chart.lines[0], 12, 'snow'), '0 in this hour · total unavailable');
