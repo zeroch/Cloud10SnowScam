@@ -7,7 +7,7 @@ import { RESORT, getResort } from '/lib/config.mjs';
 import { comparisonReturnUrl, forecastDetailUrl } from '/lib/navigation.mjs';
 import * as view from './live-view.mjs';
 import { renderHourlyForecast, bindHourlyForecast } from './hourly-forecast.mjs';
-import { drawComparison, metricValue } from './live-chart.mjs';
+import { drawComparison, comparisonReading } from './live-chart.mjs';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -110,7 +110,7 @@ function inspect(index, reveal = false) {
   const label = $('#live-inspect-label');
   if (label) label.textContent = view.timestamp(chart.times[state.index]);
   const values = $('#live-inspect-values');
-  if (values) values.innerHTML = chart.lines.map(line => `<div><span>${view.lineKey(line)}${view.escape(line.label)}</span><strong>${metricValue(line.values[state.index], state.metric)}</strong></div>`).join('');
+  if (values) values.innerHTML = chart.lines.map(line => `<div><span>${view.lineKey(line)}${view.escape(line.label)}</span><strong>${comparisonReading(line, state.index, state.metric)}</strong></div>`).join('');
   const periods = $$('[data-period-snow]'), time = chart.times[state.index];
   const period = periods.find(p => time > Number(p.dataset.periodStart) && time <= Number(p.dataset.periodEnd)) || periods[0];
   periods.forEach(p => { p.dataset.inspected = String(p === period); });
@@ -169,7 +169,7 @@ function render(trigger = null) {
     state.index = Math.min(state.index, chart.times.length - 1);
     setCrosshair = drawComparison(container, chart, state.metric, state.index, inspect);
     inspect(state.index);
-    $('#live-chart-table').innerHTML = `<table class="live-table"><thead><tr><th scope="col">${t('Pacific time')}</th>${chart.lines.map(l => `<th scope="col">${view.escape(l.label)}</th>`).join('')}</tr></thead><tbody>${chart.times.map((time, i) => `<tr><th scope="row">${view.timestamp(time)}</th>${chart.lines.map(line => `<td>${metricValue(line.values[i], state.metric)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    $('#live-chart-table').innerHTML = `<table class="live-table"><thead><tr><th scope="col">${t('Pacific time')}</th>${chart.lines.map(l => `<th scope="col">${view.escape(l.label)}</th>`).join('')}</tr></thead><tbody>${chart.times.map((time, i) => `<tr><th scope="row">${view.timestamp(time)}</th>${chart.lines.map(line => `<td>${comparisonReading(line, i, state.metric)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   }
   $$('[data-live-scroll]').forEach(element => { element.scrollLeft = scrolls.get(element.dataset.liveScroll) || 0; });
   $$('.live-preserve-details').forEach(element => { element.open = openIds.has(element.id); });

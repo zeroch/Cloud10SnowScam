@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { forecastWindow } from '../src/forecast.mjs';
+import { comparisonSeries, forecastWindow } from '../src/forecast.mjs';
 import { setDisplayLanguage, setDisplayUnits } from '../src/i18n.mjs';
 import chinese from '../public/clone/zh-CN.mjs';
 import { MORNING_RESORTS, RESORT } from '../src/config.mjs';
@@ -20,7 +20,7 @@ async function importViewModule(name) {
     .replace("from './live-view.mjs'", `from '${viewUrl}'`);
   return import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 }
-const { drawComparison, metricValue } = await importViewModule('live-chart');
+const { drawComparison, comparisonReading, metricValue } = await importViewModule('live-chart');
 const { renderHourlyForecast } = await importViewModule('hourly-forecast');
 const H = 3600000, now = Date.parse('2026-01-05T00:00Z');
 const state = { ...forecastWindow(now, 3), days: 3, metric: 'snow', ids: ['a'], now, index: 0 };
@@ -206,8 +206,30 @@ test('coverage identifies missing values for the selected variable', () => {
   const html = view.comparison(snapshot, { ...state, metric: 'cloud' }).replace(/<[^>]+>/g, '');
   assert.doesNotMatch(html, /Model A · full window/);
   assert.match(html, /Model A · unavailable/);
-  snapshot.models[0].points[10].snowIn = null;
-  assert.match(view.comparison(snapshot, state).replace(/<[^>]+>/g, ''), /Model A · ends Mon, Jan 5 1:00 AM PT/);
+});
+
+test('cumulative chart marks a gap and an early coverage ending and exposes later hourly amounts', () => {
+  const snapshot = data();
+  const model = snapshot.models[0];
+  const short = { ...model, id: 'b', label: 'Model B', points: model.points.slice(0, 20).map(point => ({ ...point })) };
+  model.points[10].snowIn = null;
+  model.points[11].snowIn = 0.031;
+  model.points[12].snowIn = 0;
+  snapshot.models.push(short);
+  const options = { ...state, ids: ['a', 'b'] };
+  const legend = view.comparison(snapshot, options).split('<details id="chart-reading-guide"')[0];
+  assert.match(legend, /Gap after Mon, Jan 5 1:00 AM PT · next available hour ends Mon, Jan 5 3:00 AM PT/);
+  assert.match(legend, /Coverage ends Mon, Jan 5 11:00 AM PT/);
+
+  const chart = comparisonSeries(snapshot, options.ids, 'snow', state.start, state.end);
+  const container = { clientWidth: 600, innerHTML: '', querySelector: () => ({ addEventListener() {} }) };
+  drawComparison(container, chart, 'snow', 0, () => {});
+  assert.match(container.innerHTML, /data-coverage-end="gap"/);
+  assert.match(container.innerHTML, /data-coverage-end="horizon"/);
+  assert.equal(comparisonReading(chart.lines[0], 10, 'snow'), 'Unavailable');
+  assert.equal(comparisonReading(chart.lines[0], 11, 'snow'), '0.031 in this hour · total unavailable');
+  assert.equal(comparisonReading(chart.lines[0], 12, 'snow'), '0 in this hour · total unavailable');
+  assert.equal(comparisonReading(chart.lines[1], 20, 'snow'), 'Unavailable');
 });
 
 test('day/night forecast shows saved snow levels as plain elevations', () => {

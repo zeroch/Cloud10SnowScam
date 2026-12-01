@@ -143,6 +143,24 @@ export function fifteenDayForecast(data, now) {
   return { days, blocks };
 }
 
+function cumulativeLine(times, points, field) {
+  const hourlyValues = times.map((time, index) => {
+    const amount = points.get(time)?.[field];
+    return index > 0 && finite(amount) && amount >= 0 ? amount : null;
+  });
+  const firstMissing = hourlyValues.indexOf(null, 1);
+  const resumeIndex = firstMissing < 0 ? -1 : hourlyValues.findIndex((amount, index) => index > firstMissing && finite(amount));
+  let sum = 0;
+  const values = hourlyValues.map((amount, index) => {
+    if (!index) return finite(hourlyValues[1]) ? 0 : null;
+    if (firstMissing >= 0 && index >= firstMissing) return null;
+    sum += amount;
+    return Number(sum.toPrecision(15));
+  });
+  const cutoff = firstMissing < 0 ? null : { afterIndex: firstMissing - 1, resumeIndex: resumeIndex < 0 ? null : resumeIndex };
+  return { values, hourlyValues, cutoff };
+}
+
 export function comparisonSeries(data, ids, metric, start, end) {
   const times = Array.from({ length: Math.round((end - start) / HOUR) + 1 }, (_, i) => start + i * HOUR);
   if (metric === 'level') return { times, references: Object.values(snowLevelBands(data.resort)), lines: [{ id: 'nws', label: t('NWS snow level'), color: '#3498db', values: times.map(time => data.snowLevels?.find(p => p.start <= time && p.end > time)?.feet ?? null) }] };
@@ -150,21 +168,16 @@ export function comparisonSeries(data, ids, metric, start, end) {
   if (!spec) throw new Error('Unsupported forecast variable');
   return { times, lines: data.models.filter(m => ids.includes(m.id)).map(model => {
     const points = new Map(model.points.map(p => [p.time, p]));
-    let sum = 0, broken = false;
+    const line = { id: model.id, label: model.label, color: model.color };
+    if (spec.mode === 'cumulative') return { ...line, ...cumulativeLine(times, points, spec.field) };
     const values = times.map((time, index) => {
-      const value = points.get(time)?.[spec.field];
-      if (spec.mode === 'cumulative') {
-        if (!index) return finite(points.get(time + HOUR)?.[spec.field]) ? 0 : null;
-        if (!finite(value) || value < 0) broken = true;
-        if (broken) return null;
-        sum += value; return Number(sum.toPrecision(15));
-      }
       if (spec.mode === 'interval') {
         return index < spec.hours ? null : totalForHours(time - spec.hours * HOUR, time, t => points.get(t)?.[spec.field]).total;
       }
+      const value = points.get(time)?.[spec.field];
       return finite(value) ? value : null;
     });
-    return { id: model.id, label: model.label, color: model.color, values };
+    return { ...line, values };
   }) };
 }
 

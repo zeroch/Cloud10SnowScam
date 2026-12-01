@@ -77,9 +77,14 @@ export function parseForecast(json) {
     const wetBulb = usesWetBulb && json.hourly_units[`wet_bulb_temperature_2m_${model.id}`] === '°F'
       ? field('wet_bulb_temperature_2m') : null;
     const points = json.hourly.time.map((time, i) => {
+      const snowfall = snow[i], precipIn = bounded(precip?.[i], 0, 8);
+      // ECMWF accumulation packing can produce small negative increments.
+      // Recover dry hours only when the same model also reports zero total precipitation.
+      const dryEcmwfRoundoff = model.id === 'ecmwf_ifs025' && precipIn === 0
+        && finite(snowfall) && snowfall >= -0.01 && snowfall < 0;
       const point = {
-        time: finite(time) ? time * 1000 : null, snowIn: bounded(snow[i], 0, 20),
-        temperatureF: bounded(temperature?.[i], -80, 130), precipIn: bounded(precip?.[i], 0, 8),
+        time: finite(time) ? time * 1000 : null, snowIn: dryEcmwfRoundoff ? 0 : bounded(snowfall, 0, 20),
+        temperatureF: bounded(temperature?.[i], -80, 130), precipIn,
         windMph: bounded(wind?.[i], 0, 200), gustMph: bounded(gust?.[i], 0, 250), cloudPct: bounded(cloud?.[i], 0, 100),
       };
       if (wetBulb) {

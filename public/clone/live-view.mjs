@@ -421,18 +421,34 @@ function comparisonMeta(data, state, nws) {
   </div>`;
 }
 
+export function cumulativeCoverage(line, times) {
+  if (!line.cutoff) return '';
+  const { afterIndex, resumeIndex } = line.cutoff;
+  const last = timestamp(times[afterIndex]);
+  if (resumeIndex !== null) return t('Gap after {0} · next available hour ends {1}', last, timestamp(times[resumeIndex]));
+  return finite(line.values[afterIndex]) ? t('Coverage ends {0}', last) : t('No data for this window');
+}
+
+function comparisonLegend(series) {
+  if (!series.lines.length) return '';
+  return `<ul class="forecast-chart-legend" aria-label="${t('Forecast model legend')}">${series.lines.map(line => {
+    const coverage = cumulativeCoverage(line, series.times);
+    return `<li>${lineKey(line)}<span>${escape(line.label)}${coverage ? `<small>${escape(coverage)}</small>` : ''}</span></li>`;
+  }).join('')}</ul>`;
+}
+
 export function comparison(data, state) {
-  const models = selectedModels(data, state), nws = state.metric === 'level';
+  const nws = state.metric === 'level', spec = METRICS[state.metric];
   const series = comparisonSeries(data, state.ids, state.metric, state.start, state.end);
   return `${controls('range', data, state, true)}${comparisonMeta(data, state, nws)}
-    <div id="live-chart" class="live-chart"></div>${!nws && models.length ? `<ul class="forecast-chart-legend" aria-label="${t('Forecast model legend')}">${models.map(model => `<li>${lineKey(model)}<span>${escape(model.label)}</span></li>`).join('')}</ul>` : ''}${state.metric === 'snow' ? snowTimeline(data,state) : ''}<p class="live-caption">${t('Shading marks 4 pm–8 am Pacific. Gaps mark missing data.')}</p>
+    <div id="live-chart" class="live-chart"></div>${nws ? '' : comparisonLegend(series)}${state.metric === 'snow' ? snowTimeline(data,state) : ''}<p class="live-caption">${t('Shading marks 4 pm–8 am Pacific. Gaps mark missing data.')}</p>
     <div class="forecast-chart-tools"><details id="chart-inspection" class="forecast-context live-preserve-details"><summary id="chart-inspection-button">${t('Inspect values')}</summary><div class="live-inspection"><label for="live-inspect-time">${t('Inspect')} <strong id="live-inspect-label"></strong></label><input id="live-inspect-time" type="range" min="0" max="${state.days * 24}" value="${Math.min(state.index, state.days * 24)}" aria-label="${t('Inspect forecast time')}"><div id="live-inspect-values" class="live-inspect-values"></div></div></details>
-    <details id="chart-reading-guide" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary><p class="live-chart-description">${t(METRICS[state.metric].note)}. ${nws ? t('Reference lines: {0} ft preference and {1} ft caution.', snowLevelBands(data.resort).dry.toLocaleString('en-US'), snowLevelBands(data.resort).wet.toLocaleString('en-US')) : t('Compare the line styles and model names below.')}</p>${nws ? `<p class="live-caption">${t('One separate forecast. Model selection does not apply.')}</p>` : ''}<p class="live-caption">${t('Shading marks 4 pm–8 am Pacific. Gaps and early line endings mean no data. Tap the plot or open Inspect values to use the time slider.')}</p>${nws ? '' : `<div class="live-model-coverage">${models.map(m => {
-      const values = series.lines.find(line => line.id === m.id)?.values || [];
-      const offset = METRICS[state.metric].hours || 0, valid = values.slice(offset).filter(finite).length;
+    <details id="chart-reading-guide" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary><p class="live-chart-description">${t(spec.note)}. ${nws ? t('Reference lines: {0} ft preference and {1} ft caution.', snowLevelBands(data.resort).dry.toLocaleString('en-US'), snowLevelBands(data.resort).wet.toLocaleString('en-US')) : ''}</p>${nws ? `<p class="live-caption">${t('One separate forecast. Model selection does not apply.')}</p>` : ''}<p class="live-caption">${t('Shading marks 4 pm–8 am Pacific. Gaps and early line endings mean no data. Tap the plot or open Inspect values to use the time slider.')}</p>${nws || spec.mode === 'cumulative' ? '' : `<div class="live-model-coverage">${series.lines.map(line => {
+      const { values } = line;
+      const offset = spec.hours || 0, valid = values.slice(offset).filter(finite).length;
       const lastIndex = values.findLastIndex(finite), last = series.times[lastIndex];
       const status = !valid ? t('unavailable') : valid === values.length - offset ? t('full window') : last < state.end ? t('ends {0}', timestamp(last)) : t('incomplete window');
-      return `<span>${lineKey(m)}<strong>${escape(m.label)}</strong> · ${status}</span>`;
+      return `<span>${lineKey(line)}<strong>${escape(line.label)}</strong> · ${status}</span>`;
     }).join('')}</div>`}<details id="chart-data-details" class="live-data-details live-preserve-details"><summary>${t('View chart data table')}</summary><div id="live-chart-table" class="live-table-scroll" tabindex="0" aria-label="${t('Forecast chart data, scroll horizontally')}"></div></details>${sources(data)}</details></div>`;
 }
 

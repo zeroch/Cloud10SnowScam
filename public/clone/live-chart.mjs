@@ -1,8 +1,8 @@
-import { t, convertWeather, weatherUnit } from '/lib/i18n.mjs';
+import { t, convertWeather, depthNumber, weatherUnit } from '/lib/i18n.mjs';
 import { METRICS, snowRange } from '/lib/forecast.mjs';
 import { localParts, formatDate, formatTime, SNOW_OPEN_HOUR, SNOW_CLOSE_HOUR } from '/lib/time.mjs';
 import { finite } from '/lib/conditions.mjs';
-import { escape, amount, linePattern } from './live-view.mjs';
+import { escape, amount, linePattern, cumulativeCoverage } from './live-view.mjs';
 
 export function metricValue(value, metric) {
   if (!finite(value)) return t('Unavailable');
@@ -10,6 +10,12 @@ export function metricValue(value, metric) {
   const unit = METRICS[metric].unit;
   const displayValue = metric === 'level' ? Math.round(value / 100) * 100 : amount(convertWeather(value, unit), unit === 'in' ? 2 : 0);
   return `${displayValue} ${weatherUnit(unit)}`;
+}
+
+export function comparisonReading(line, index, metric) {
+  const value = line.values[index], hourly = line.hourlyValues?.[index];
+  if (finite(value) || !finite(hourly)) return metricValue(value, metric);
+  return t('{0} this hour · total unavailable', `${depthNumber(hourly)} ${weatherUnit('in')}`);
 }
 
 export function drawComparison(container, chart, metric, index, inspect) {
@@ -28,7 +34,7 @@ export function drawComparison(container, chart, metric, index, inspect) {
   const ticks = Math.round((max - min) / step);
   const x = i => left + i / (chart.times.length - 1) * plotW;
   const y = value => top + (1 - (value - min) / (max - min || 1)) * plotH;
-  let markup = '';
+  let markup = '', cutoffMarkers = '';
   for (let i = 0; i < chart.times.length - 1; i++) {
     const h = localParts(chart.times[i]).hour;
     if (h >= SNOW_CLOSE_HOUR || h < SNOW_OPEN_HOUR) markup += `<rect x="${x(i)}" y="${top}" width="${plotW / (chart.times.length - 1) + 0.1}" height="${plotH}" fill="#f3f5f7"/>`;
@@ -53,7 +59,13 @@ export function drawComparison(container, chart, metric, index, inspect) {
       path += `${connected ? 'L' : 'M'}${x(i)},${y(plotValue(value))} `; connected = true;
     });
     markup += `<path data-model-line="${line.id}" d="${path}" fill="none" stroke="${line.color}" stroke-width="2.5" stroke-dasharray="${linePattern(line.id)}" stroke-linecap="round"/>`;
+    if (line.cutoff && finite(line.values[line.cutoff.afterIndex])) {
+      const { afterIndex, resumeIndex } = line.cutoff;
+      const gap = resumeIndex !== null;
+      cutoffMarkers += `<circle data-coverage-end="${gap ? 'gap' : 'horizon'}" cx="${x(afterIndex)}" cy="${y(plotValue(line.values[afterIndex]))}" r="4" fill="${gap ? 'white' : line.color}" stroke="${line.color}" stroke-width="2"><title>${escape(line.label)} · ${escape(cumulativeCoverage(line, chart.times))}</title></circle>`;
+    }
   }
+  markup += cutoffMarkers;
   if (!values.length) markup += `<text x="${left + plotW / 2}" y="${top + plotH / 2}" text-anchor="middle" fill="#677480">${chart.lines.length ? t('No data for this window') : t('Select a model to compare')}</text>`;
   else if (spec.mode === 'cumulative' && chart.lines.every(line => line.values.length === chart.times.length && line.values.every(finite)) && Math.max(...values) === 0) markup += `<text x="${left + plotW / 2}" y="${top + plotH / 2}" text-anchor="middle" fill="#677480">${t('No measurable {0} forecast', metric === 'snow' ? t('snow') : t('precipitation'))}</text>`;
   const title = metric === 'level' ? t('NWS snow-level forecast, independent of selected models') : t('{0} model comparison', t(spec.label));
