@@ -142,13 +142,13 @@ test('NWS point Retry-After prevents a chained grid fetch using an old mapping',
   assert.equal(nws.nextAttemptAt, state.now + 6 * H);
 });
 
-test('disabled observations are intentional in UI and do not hide usable overnight models', async () => {
+test('disabled detailed feeds and unavailable nearby readings have distinct messages', async () => {
   const { buildAdvice } = await import('../src/advice.mjs');
   const data = { models: [], stations: [], sources: [], observationsEnabled: false, snowLevels: [] };
   const advice = buildAdvice(data, INITIAL);
-  assert.match(advice.now.headline, /disabled/i);
+  assert.equal(advice.now.headline, 'Nearby NWAC readings unavailable');
   const source = (await readFile(new URL('../public/clone/live-view.mjs', import.meta.url), 'utf8'))
     .replaceAll(/from '\/lib\/([^']+)'/g, (_, file) => `from '${new URL('../src/' + file, import.meta.url).href}'`);
   const view = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-  assert.match(view.stations(data, { now: INITIAL }), /NWAC observations are disabled/);
+  assert.match(view.stations(data, { now: INITIAL }), /Detailed NWAC station feeds are disabled/);
 });

@@ -51,6 +51,11 @@ const reading = await (await get('/api/dashboard')).json();
 assert.deepEqual(reading.morning.station.depth, { value: 12, observedAt: stationTime });
 assert.deepEqual(reading.morning.station.depthGain24h, { value: 1, observedAt: stationTime });
 assert.equal(reading.morning.station.snowfall24h, null);
+assert.equal(reading.observationsEnabled, false);
+assert.equal(reading.advice.now.headline, 'Recent NWAC readings at Brooks');
+assert.equal(reading.sources.find(source => source.id === 'brooks').error, 'Detailed NWAC station feeds are disabled');
+const missingReading = await (await get('/api/resorts/mtbaker/dashboard')).json();
+assert.equal(missingReading.advice.now.headline, 'Nearby NWAC readings unavailable');
 
 const nextStationTime = stationTime + hour;
 await hourlyStations(nextStationTime, station(nextStationTime, 12));
@@ -71,6 +76,7 @@ assert.equal(failedStationRequests, 1, 'NWAC cooldown skips the next hourly requ
 const failedReading = await (await get('/api/dashboard', failureTime + hour)).json();
 assert.deepEqual(failedReading.morning.station.depthGain24h, { value: 0, observedAt: nextStationTime });
 assert.equal(failedReading.sources.find(source => source.id === 'nwac').status, 'stale');
+assert.equal(failedReading.advice.now.headline, 'Stale NWAC readings at Brooks');
 
 assert.equal((await get('/?resort=mtbaker')).headers.get('content-type'), 'text/html; charset=utf-8');
 assert.equal(await (await get('/?resort=mtbaker')).text(), '/pages/favorites-mtbaker.body');

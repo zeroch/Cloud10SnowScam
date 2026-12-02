@@ -206,11 +206,11 @@ export async function dashboard(db, resort, now, { production = false, context, 
   const data = await createDashboardLoader(cache, {
     resort, nwacEnabled: false, collectionIntervalMs: production ? COLLECTION_INTERVAL : undefined,
   })({ now });
-  const { models, ...metadata } = data;
   if (context) {
-    metadata.morning = context.morning;
-    metadata.sources = [...data.sources, ...context.sources];
+    data.morning = context.morning;
+    data.sources = [...data.sources, ...context.sources];
   }
+  const { models, ...metadata } = data;
   const header = JSON.stringify({ ...metadata, advice: advice(data, now),
     attribution: 'Weather data by Open-Meteo (CC BY 4.0) and the US National Weather Service.' });
   // modelsJson is validated JSON from D1. Avoid decoding and re-encoding the

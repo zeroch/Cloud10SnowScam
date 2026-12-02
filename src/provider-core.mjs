@@ -163,6 +163,7 @@ export function createDashboardLoader(cache, {
 } = {}) {
 if (!getResort(resort.id)) throw new Error('Unknown resort');
 const stationPages = resort.id === RESORT.id ? STATION_PAGES : {};
+// This flag describes the additional detailed feeds. Nearby readings have their own source status.
 const observationsEnabled = nwacEnabled && Object.keys(stationPages).length > 0;
 return async function loadDashboard({ force = false, now = Date.now() } = {}) {
   const forecastUrl = forecastRequestUrl(resort);
@@ -189,7 +190,7 @@ return async function loadDashboard({ force = false, now = Date.now() } = {}) {
     } },
   ];
   const outcomes = await Promise.all(jobs.map(async job => ({ job, result: job.disabled
-    ? { data: null, fetchedAt: null, status: 'disabled', error: 'NWAC collection is disabled for this deployment.' }
+    ? { data: null, fetchedAt: null, status: 'disabled', error: 'Detailed NWAC station feeds are disabled' }
     : job.id === 'forecast' && forecastTransport === 'browser'
     ? { data: null, fetchedAt: null, status: 'unavailable', error: null }
     : job.id === 'brooks' && readBrooksHistory

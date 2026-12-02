@@ -1,7 +1,7 @@
 import { t, convertWeather, overnightTarget, weatherUnit } from './i18n.mjs';
-import { RESORT, getResort, snowLevelBands } from './config.mjs';
+import { MORNING_RESORTS, RESORT, getResort, snowLevelBands } from './config.mjs';
 import { HOUR, nightWindow, formatDate, formatTime } from './time.mjs';
-import { stationSummary, summarizeModel, summarizeSnowLevel, finite } from './conditions.mjs';
+import { ageNearbyStation, stationSummary, summarizeModel, summarizeSnowLevel, finite } from './conditions.mjs';
 import { snowAmount, snowRange } from './forecast.mjs';
 
 const usable = (data, id) => ['fresh', 'cached'].includes(data.sources?.find(s => s.id === id)?.status);
@@ -9,6 +9,13 @@ const temp = (station) => finite(station?.temperatureF) ? `${Math.round(convertW
 
 export function buildAdvice(data, now) {
   const resort = getResort(data.resort?.id) || RESORT;
+  const detailedDisabled = data.observationsEnabled === false;
+  const nearbyConfig = MORNING_RESORTS[resort.id].station;
+  const station = data.morning?.station;
+  const nearby = detailedDisabled && station?.stid === nearbyConfig.stid
+    ? ageNearbyStation(station, data.sources?.find(source => source.id === 'nwac'), now)
+    : null;
+  const nearbyName = t(nearby?.name ?? nearbyConfig.name);
   const stations = (data.stations || []).map(item => stationSummary(item, now));
   const brooks = stations.find(s => s.id === 'brooks');
   const base = stations.find(s => s.id === 'schmidt');
@@ -18,9 +25,15 @@ export function buildAdvice(data, now) {
   if (base?.at) observations.push(t('Base {0}{1}; compare with conditions at 4,800 ft.', temp(base), base.quality !== 'fresh' ? t(' (stale)') : ''));
   if (upper?.quality === 'fresh' && finite(upper.gustMph)) observations.push(t('Tye Mill gusts {0} mph.', Math.round(upper.gustMph)));
   let current = { status: 'limited', headline: t('Fresh snow unconfirmed'), detail: t('Check the station record before making a snow-driven trip.'), evidence: [...observations] };
-  if (data.observationsEnabled === false) {
-    current.headline = t('NWAC observations are disabled');
-    current.detail = t('This deployment shows forecasts only. Observed snowfall and current station conditions are not being collected.');
+  if (detailedDisabled) {
+    const readings = [nearby?.depth, nearby?.depthGain24h, nearby?.temperature, nearby?.snowfall24h].filter(Boolean);
+    const fresh = readings.filter(reading => reading.state === 'fresh');
+    if (fresh.length) current.headline = t('Recent NWAC readings at {0}', nearbyName);
+    else if (readings.length) current.headline = t('Stale NWAC readings at {0}', nearbyName);
+    else current.headline = t('Nearby NWAC readings unavailable');
+    const times = (fresh.length ? fresh : readings).map(reading => reading.observedAt);
+    const latest = Math.max(...times.filter(at => finite(at) && at <= now));
+    if (finite(latest)) current.detail = t('Latest observation {0} at {1} PT.', formatDate(latest), formatTime(latest));
   } else if (!brooks || brooks.quality !== 'fresh') {
     current.headline = t('Waiting for a current NWAC check');
     current.detail = t('Brooks observations are missing or stale. Current snowfall cannot be confirmed.');
@@ -65,8 +78,11 @@ export function buildAdvice(data, now) {
       future.evidence.push(t('A complete snow-level forecast is unavailable. Rain/snow quality needs another check.'));
       if (future.status === 'promising') future.status = 'watch';
     }
-    if (data.observationsEnabled === false) {
-      future.evidence.push(t('Forecast only. NWAC collection is disabled; fresh snow has not been confirmed by observations.'));
+    if (detailedDisabled) {
+      const reading = nearby?.temperature;
+      future.evidence.push(reading?.state === 'fresh'
+        ? t('NWAC observed {0} at {1}.', temp({ temperatureF: reading.value }), nearbyName)
+        : t('Current nearby NWAC temperature is unavailable.'));
     } else if (!brooks || brooks.quality !== 'fresh' || !finite(brooks.temperatureF)) {
       future.status = 'limited'; future.headline = t('Forecast ready; NWAC check missing');
       future.evidence.push(t('Current Brooks temperature cannot support the conditions check.'));
