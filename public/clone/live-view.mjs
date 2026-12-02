@@ -421,17 +421,20 @@ function comparisonMeta(data, state, nws) {
   </div>`;
 }
 
-export function cumulativeCoverage(line, times) {
-  if (!line.cutoff) return '';
-  const { afterIndex, resumeIndex } = line.cutoff;
-  if (resumeIndex === null) return finite(line.values[afterIndex]) ? '' : t('No data for this window');
+export function forecastGapLabel({ afterIndex, resumeIndex }, times) {
   return t('Gap after {0} · next available hour ends {1}', timestamp(times[afterIndex]), timestamp(times[resumeIndex]));
 }
 
 function comparisonLegend(series) {
   if (!series.lines.length) return '';
   return `<ul class="forecast-chart-legend" aria-label="${t('Forecast model legend')}">${series.lines.map(line => {
-    const coverage = cumulativeCoverage(line, series.times);
+    let coverage = '';
+    if (line.gaps?.length) {
+      const hours = t('{0}/{1} hours{2}', line.coveredHours[line.lastAvailableIndex], series.times.length - 1, '');
+      coverage = `${forecastGapLabel(line.gaps[0], series.times)} · ${hours}`;
+    } else if (line.lastAvailableIndex === 0) {
+      coverage = t('No data for this window');
+    }
     return `<li>${lineKey(line)}<span>${escape(line.label)}${coverage ? `<small>${escape(coverage)}</small>` : ''}</span></li>`;
   }).join('')}</ul>`;
 }
@@ -439,8 +442,11 @@ function comparisonLegend(series) {
 export function comparison(data, state) {
   const nws = state.metric === 'level', spec = METRICS[state.metric];
   const series = comparisonSeries(data, state.ids, state.metric, state.start, state.end);
+  const subtotalNote = series.lines.some(line => line.gaps?.length) ? t('Resumed lines show subtotals of available hours.') : '';
   return `${controls('range', data, state, true)}${comparisonMeta(data, state, nws)}
-    <div id="live-chart" class="live-chart"></div>${nws ? '' : comparisonLegend(series)}${state.metric === 'snow' ? snowTimeline(data,state) : ''}<p class="live-caption">${t('Shading marks 4 pm–8 am Pacific. Gaps mark missing data.')}</p>
+    <div id="live-chart" class="live-chart"></div>${nws ? '' : comparisonLegend(series)}
+    <p id="live-chart-caption" class="live-caption">${t('Shading marks 4 pm–8 am Pacific. Gaps mark missing data.')}${subtotalNote ? ` ${subtotalNote}` : ''}</p>
+    ${state.metric === 'snow' ? snowTimeline(data,state) : ''}
     <div class="forecast-chart-tools"><details id="chart-inspection" class="forecast-context live-preserve-details"><summary id="chart-inspection-button">${t('Inspect values')}</summary><div class="live-inspection"><label for="live-inspect-time">${t('Inspect')} <strong id="live-inspect-label"></strong></label><input id="live-inspect-time" type="range" min="0" max="${state.days * 24}" value="${Math.min(state.index, state.days * 24)}" aria-label="${t('Inspect forecast time')}"><div id="live-inspect-values" class="live-inspect-values"></div></div></details>
     <details id="chart-reading-guide" class="forecast-context live-preserve-details"><summary>${t('How to read this forecast')}</summary><p class="live-chart-description">${t(spec.note)}. ${nws ? t('Reference lines: {0} ft preference and {1} ft caution.', snowLevelBands(data.resort).dry.toLocaleString('en-US'), snowLevelBands(data.resort).wet.toLocaleString('en-US')) : ''}</p>${nws ? `<p class="live-caption">${t('One separate forecast. Model selection does not apply.')}</p>` : ''}<p class="live-caption">${t('Shading marks 4 pm–8 am Pacific. Gaps and early line endings mean no data. Tap the plot or open Inspect values to use the time slider.')}</p>${nws || spec.mode === 'cumulative' ? '' : `<div class="live-model-coverage">${series.lines.map(line => {
       const { values } = line;
@@ -486,24 +492,17 @@ export function precipitation(data, state) {
     snow: windowTotal(m, 'snowIn', snowRange),
     liquid: windowTotal(m, 'precipIn', range => rangeText(range, 'in', 2)),
   }));
-  const tableAmount = ({ amount, complete }) => `<strong>${escape(amount)}</strong>${complete ? '' : `<small>${t('Incomplete window')}</small>`}`;
-  const phoneAmount = ({ amount, complete, covered, expected }) => `${escape(amount)}<small>${t('{0}/{1} hours{2}', covered, expected, complete ? '' : t(' · incomplete'))}</small>`;
+  const tableAmount = ({ amount, complete, covered, expected }) =>
+    `<strong>${escape(amount)}</strong><small>${t('{0}/{1} hours{2}', covered, expected, complete ? '' : t(' · incomplete'))}</small>`;
   const totalTable = `<table class="live-table live-model-table">
     <caption class="cloud-sr-only">${t('{0}-day forecast window totals', state.days)}</caption>
-    <thead><tr><th scope="col">${t('Latest forecast')}</th><th scope="col">${t('Snowfall')}<br>${t('{0}-day total', state.days)}</th><th scope="col">${t('Liquid precipitation')}<br>${t('{0}-day total', state.days)}</th><th scope="col">${t('Snow / liquid hours')}<br>${t('available')}</th></tr></thead>
-    <tbody>${totalRows.map(({ m, snow, liquid }) => `<tr>${modelHeading(m)}
+    <thead><tr><th scope="col">${t('Model')}</th><th scope="col">${t('Snowfall')}</th><th scope="col">${t('Liquid precipitation')}</th></tr></thead>
+    <tbody>${totalRows.map(({ m, snow, liquid }) => `<tr>
+      <th scope="row">${lineKey(m)}${escape(m.label)}<small>${escape(t(m.description))}</small></th>
       <td data-model-total="${m.id}">${tableAmount(snow)}</td>
       <td>${tableAmount(liquid)}</td>
-      <td>${snow.covered} / ${snow.expected}<br>${liquid.covered} / ${liquid.expected}</td>
     </tr>`).join('')}</tbody>
   </table>`;
-  const mobileTotals = `<div class="live-totals-mobile">${totalRows.map(({ m, snow, liquid }) => `<article class="live-period-card">
-    <header><h3>${lineKey(m)}${escape(m.label)}</h3><p>${escape(t(m.description))}</p></header>
-    <dl class="live-primary-facts">
-      <div><dt>${t('Snowfall')}</dt><dd>${phoneAmount(snow)}</dd></div>
-      <div><dt>${t('Liquid precipitation')}</dt><dd>${phoneAmount(liquid)}</dd></div>
-    </dl>
-  </article>`).join('')}</div><!-- end mobile totals -->`;
   const grid = `<table class="live-table live-precip-grid ${selected.key==='all'?'live-full-timeline':'live-period-grid'} ${snow?'live-precip-snow':'live-precip-liquid'}"><caption class="cloud-sr-only">${t('{0} by selected model and interval, Pacific time', snow?t('Snowfall'):t('Liquid precipitation'))}</caption><thead><tr><th scope="col" rowspan="2">${t('Model')}</th>${groups.map(g=>`<th scope="colgroup" colspan="${g.count}">${g.label}</th>`).join('')}</tr><tr>${bins.map(b=>`<th scope="col" title="${timestamp(b.start)} → ${timestamp(b.end)}">${formatTime(b.start,{minute:undefined}).replace(' ','').toLowerCase()}<span>–${formatTime(b.end,{minute:undefined}).replace(' ','').toLowerCase()}${b.partial?'*':''}</span></th>`).join('')}</tr></thead><tbody>${models.map(m=>`<tr>${modelHeading(m)}${bins.map(b=>{
     const result=intervalTotal(m.points,b.start,b.end,field),value=result.total;
     const title=`${escape(m.label)} · ${timestamp(b.start)} → ${timestamp(b.end)}`;
@@ -517,7 +516,7 @@ export function precipitation(data, state) {
   }).join('')}</tr>`).join('')}</tbody></table>`;
   return `<div class="forecast-precip-toolbar">${comparisonControls(data,state,'precip')}${intervalControls}${modeControls}</div>${periodPicker}${forecastStatus(data)}${totals ? windowCaption(state, data) : `<p class="live-period-window"><strong>${selected.key==='all'?t('Full {0}-day timeline', state.days):escape(periodLabel(selected))}</strong> · ${timestamp(selected.start)} → ${timestamp(selected.end)}</p>`}
   <p class="live-caption">${totals?t('Totals add forecast amounts from the available hours.'):t('{0}, {1} per interval.{2}', snow?t('Snowfall depth'):t('Liquid equivalent of rain and snow'), depthUnitName(), selected.key==='all'?t(' Scroll the full timeline horizontally.'):'')}</p>
-  ${models.length ? totals ? `${mobileTotals}<div class="live-totals-desktop live-table-scroll" data-live-scroll="precip-totals" tabindex="0" aria-label="${t('Window precipitation totals')}">${totalTable}</div>` : `<div class="live-table-scroll" data-live-scroll="precip-${selected.key}-${hours}-${field}" tabindex="0" aria-label="${t('Precipitation by model and interval, Pacific time')}">${grid}</div>` : `<p class="live-empty">${t('No models selected. Choose models using the filter above.')}</p>`}
+  ${models.length ? totals ? `<div class="live-table-scroll" data-live-scroll="precip-totals" tabindex="0" aria-label="${t('Window precipitation totals')}">${totalTable}</div>` : `<div class="live-table-scroll" data-live-scroll="precip-${selected.key}-${hours}-${field}" tabindex="0" aria-label="${t('Precipitation by model and interval, Pacific time')}">${grid}</div>` : `<p class="live-empty">${t('No models selected. Choose models using the filter above.')}</p>`}
   ${totals?'':`<div class="live-heat-legend ${snow?'live-precip-snow':'live-precip-liquid'}"><span>${weatherUnit('in')}</span>${legend.map((label, index) => `<span class="live-heat-${index}">${label}</span>`).join('')}<span class="live-heat-missing">${t('— Unavailable')}</span></div>`}
   <p class="live-caption">${totals ? t('Liquid precipitation includes rain and snow.') : t('{0}Missing hours stay unavailable; short-range models end at their available horizon. Liquid precipitation includes rain and snow.', t('* Partial edge interval. Periods use the Pacific clock, including daylight-saving changes. '))}</p>`;
 }

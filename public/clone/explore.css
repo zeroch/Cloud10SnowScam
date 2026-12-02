@@ -49,7 +49,7 @@ html { scroll-padding-top:0 }
 .cloud-page .live-inspect-values>div { font-size:14px }
 .cloud-page .live-inspect-values strong { font-size:16px }
 .cloud-page .live-data-details summary { min-height:44px;font-size:14px;color:var(--cloud-teal);line-height:1.5;padding:8px 0 }
-.live-daily-mobile,.live-totals-mobile { display:none }
+.live-daily-mobile { display:none }
 .cloud-page .live-daily small { font-size:12px;line-height:1.4;color:var(--cloud-muted) }
 .live-period-card { border:1px solid var(--cloud-line);border-radius:8px;padding:14px 12px;background:white;margin:12px 0;font-variant-numeric:tabular-nums }
 .live-period-card.live-period-night { border-left:3px solid var(--cloud-teal);background:#f6fafb }
@@ -91,8 +91,8 @@ html { scroll-padding-top:0 }
  .live-more-weather { max-width:350px }
 }
 @media(max-width:759px){
- .cloud-page .live-daily-desktop,.cloud-page .live-totals-desktop { display:none }
- .live-daily-mobile,.live-totals-mobile { display:block }
+ .cloud-page .live-daily-desktop { display:none }
+ .live-daily-mobile { display:block }
  .live-shared-heading strong { font-size:14px }
  .live-shared-heading select { width:143px;flex-basis:143px;font-size:14px }
  .live-shared-row { gap:8px }
