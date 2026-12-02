@@ -1,10 +1,36 @@
 import { forecastRequestUrl, parseForecast } from './provider-core.mjs';
 import { RESORT, getResort } from './config.mjs';
+import { HOUR } from './time.mjs';
 
 const TTL = 30 * 60_000;
 const CACHE_KEY = 'clould10-browser-forecast-v1';
 function browserStorage() {
   try { return globalThis.localStorage; } catch { return null; }
+}
+
+function restoreDryEcmwfHours(data) {
+  const model = Array.isArray(data.models) && data.models.find(model => model?.id === 'ecmwf_ifs025');
+  const points = model?.points;
+  if (!Array.isArray(points)) return data;
+
+  // Older snapshots can store trace-negative snowfall as missing. Recover
+  // only a full ECMWF interval with zero precipitation and dry hours on both sides.
+  const stepHours = 6;
+  const stepMs = stepHours * HOUR;
+  let restored;
+  for (let i = 0; i + stepHours + 1 < points.length; i++) {
+    const before = points[i], after = points[i + stepHours + 1];
+    if (before?.snowIn !== 0 || before.time % stepMs !== 0 ||
+        after?.snowIn !== 0 || after.time !== before.time + stepMs + HOUR) continue;
+    const gap = points.slice(i + 1, i + stepHours + 1);
+    if (!gap.every((point, j) => point?.snowIn === null && point.precipIn === 0 &&
+        point.time === before.time + (j + 1) * HOUR)) continue;
+    restored ??= points.slice();
+    for (const [j, point] of gap.entries()) restored[i + 1 + j] = { ...point, snowIn: 0 };
+  }
+  return restored
+    ? { ...data, models: data.models.map(item => item === model ? { ...model, points: restored } : item) }
+    : data;
 }
 
 // Personal hosted Sites use the provider's supported CORS API from the device.
@@ -58,14 +84,14 @@ export function createDashboardClient({ resortId = RESORT.id, fetchFn = (...args
     if (!response.ok) throw new Error('Dashboard refresh failed');
     const data = await response.json();
     if (data.resort?.id !== resortId) throw new Error('Dashboard resort does not match the selected resort');
-    if (data.forecastTransport !== 'browser') return data;
+    if (data.forecastTransport !== 'browser') return restoreDryEcmwfHours(data);
     const result = await forecast(force);
-    return { ...data, models: result.data?.models || [], forecastGrid: result.data?.grid || null,
+    return restoreDryEcmwfHours({ ...data, models: result.data?.models || [], forecastGrid: result.data?.grid || null,
       sources: data.sources.map(source => source.id !== 'forecast' ? source : {
         ...source, name: 'Open-Meteo · 5 models · this device', status: result.status,
         fetchedAt: result.fetchedAt, refreshAfterMs: TTL, error: result.error,
       }),
-    };
+    });
   };
 }
 

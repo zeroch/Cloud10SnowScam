@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createDashboardLoader } from '../src/provider-core.mjs';
+import { HOUR } from '../src/time.mjs';
 
 const weather = JSON.parse(await readFile(new URL('./fixtures/forecast.json', import.meta.url), 'utf8'));
 const base = { forecastTransport: 'browser', resort: { id: 'stevenspass' }, models: [], stations: [], snowLevels: [], sources: [{ id: 'forecast', status: 'unavailable', fetchedAt: null, error: null }, { id: 'nws', status: 'fresh', fetchedAt: 100_000 }] };
@@ -80,4 +81,23 @@ test('the local server transport does not trigger an additional browser source r
     return Response.json(local);
   } })();
   assert.deepEqual(result.models, local.models);
+});
+
+test('saved ECMWF forecasts recover a dry six-hour gap between zero snowfall readings', async () => {
+  const create = await implementation();
+  const start = Date.parse('2026-12-08T00:00Z');
+  const missing = Array(6).fill(null);
+  const snow = [0, ...missing, 0, 0.25, 0, 0, 0, 0, ...missing, ...Array(6).fill(0), ...missing];
+  const points = snow.map((snowIn, hour) => ({
+    time: start + hour * HOUR, snowIn, precipIn: hour === 16 ? 0.01 : 0,
+  }));
+  const gfs = { id: 'gfs_global', points };
+  const snapshot = {
+    ...base, forecastTransport: 'server', models: [{ id: 'ecmwf_ifs025', points }, gfs],
+  };
+  const result = await create({ storage: storage(), fetchFn: async () => Response.json(snapshot) })();
+  const [ecmwf, otherModel] = result.models;
+  const recovered = ecmwf.points.map(point => point.snowIn);
+  assert.deepEqual(recovered, [0, ...Array(6).fill(0), ...snow.slice(7)]);
+  assert.deepEqual(otherModel, gfs);
 });
