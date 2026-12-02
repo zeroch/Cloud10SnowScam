@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as time from '../src/time.mjs';
 import * as conditions from '../src/conditions.mjs';
 import * as advice from '../src/advice.mjs';
+import { MORNING_RESORTS } from '../src/config.mjs';
 
 const H = 3_600_000;
 const at = (value) => Date.parse(value);
@@ -95,6 +96,27 @@ const forecastData = (snow = 0.5) => ({
   models: ['a', 'b', 'c', 'd'].map(id => ({ id, label: id, points: series(at('2026-01-05T02:00Z'), 12, snow) })),
   snowLevels: [{ start: at('2026-01-05T02:00Z'), end: at('2026-01-05T14:00Z'), feet: 2000 }],
   sources: [{ id: 'forecast', status: 'fresh' }, { id: 'nws', status: 'fresh' }],
+});
+
+test('nearby NWAC advice reflects current, stale and missing readings independently of the detailed feeds', () => {
+  const now = at('2026-01-04T20:10Z');
+  const source = { id: 'nwac', status: 'cached', fetchedAt: now };
+  const nearby = { ...MORNING_RESORTS.stevenspass.station, depth: { value: 0, observedAt: now },
+    temperature: { value: 25, observedAt: now } };
+  const data = { ...forecastData(), stations: [], observationsEnabled: false, morning: { station: nearby } };
+  data.sources.push(source);
+  const current = advice.buildAdvice(data, now);
+  assert.equal(current.now.headline, 'Recent NWAC readings at Brooks');
+  assert.ok(current.tomorrow.evidence.includes('NWAC observed 25°F at Brooks.'));
+
+  source.status = 'stale';
+  assert.equal(advice.buildAdvice(data, now).now.headline, 'Stale NWAC readings at Brooks');
+  source.status = 'cached';
+  assert.equal(advice.buildAdvice(data, now + 3 * H).now.headline, 'Stale NWAC readings at Brooks');
+
+  nearby.depth = null;
+  nearby.temperature = null;
+  assert.equal(advice.buildAdvice(data, now).now.headline, 'Nearby NWAC readings unavailable');
 });
 
 test('missing observed snow remains unconfirmed even with favorable forecasts', () => {

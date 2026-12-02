@@ -47,6 +47,19 @@ export function summarizeSnowLevel(intervals, start, end) {
   return { min: values.length ? Math.min(...values) : null, max: values.length ? Math.max(...values) : null, complete: end > start && coveredMs >= end - start, coveredHours: coveredMs / HOUR };
 }
 
+export function ageNearbyStation(station, source, now) {
+  if (!station) return station;
+  const sourceCurrent = ['fresh', 'cached'].includes(source?.status);
+  const ageReading = reading => {
+    if (!finite(reading?.value)) return null;
+    const { observedAt } = reading;
+    const fresh = sourceCurrent && finite(observedAt) && observedAt <= now + 5 * 60_000 && now - observedAt < 3 * HOUR;
+    return { ...reading, state: fresh ? 'fresh' : 'stale' };
+  };
+  return { ...station, snowfall24h: ageReading(station.snowfall24h), depth: ageReading(station.depth),
+    depthGain24h: ageReading(station.depthGain24h), temperature: ageReading(station.temperature) };
+}
+
 export function stationSummary(station, now) {
   const rows = (station.rows || []).filter(p => finite(p.time) && p.time <= now + 5 * 60_000).sort((a, b) => a.time - b.time);
   const latest = rows.at(-1);

@@ -29,6 +29,8 @@ Open the [resort comparison](http://127.0.0.1:4173/) or the [Stevens Pass foreca
 
 The collector refreshes NWAC station observations hourly. Open-Meteo forecasts, NWS snow levels, and WSDOT reports refresh every six hours. Page views read the saved data. A failed collection preserves the last successful snapshot and its retrieval time.
 
+In the dashboard API, `observationsEnabled` indicates whether the additional detailed Stevens Pass station feeds are enabled. Nearby observations are in `morning.station`, with a separate `nwac` entry in `sources`. A reading is stale if its source is stale or the observation is at least three hours old.
+
 ## Tests and deployment
 
 ```sh

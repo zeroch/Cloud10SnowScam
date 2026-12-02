@@ -6,6 +6,7 @@ import { chooseLanguage, displayUnits, setDisplayLanguage, setDisplayUnits, t } 
 import { formatDate, formatTime, isPacificWeekend } from '../src/time.mjs';
 import { buildResortComparison } from '../src/resort-comparison.mjs';
 import { MORNING_RESORTS, RESORTS } from '../src/config.mjs';
+import { ageSnapshot } from '../src/display.mjs';
 import { COMPARISON_NOW, resortComparisonFixture } from './fixtures/resort-comparison.mjs';
 import { overnightFixture } from './fixtures/overnight.mjs';
 
@@ -17,6 +18,27 @@ async function browserView(name) {
 }
 const view = await browserView('live-view');
 const { renderComparison } = await browserView('resort-comparison-view');
+
+test('Chinese advice and resort conditions distinguish current, stale and unavailable nearby NWAC readings', ctx => {
+  ctx.after(() => setDisplayLanguage('en'));
+  setDisplayLanguage('zh-CN', chinese);
+  const now = COMPARISON_NOW;
+  const data = overnightFixture({ now, totals: [0, 0, 0, 0, 0] });
+  data.morning = { station: { ...MORNING_RESORTS.stevenspass.station, depth: { value: 0, observedAt: now } } };
+  data.sources.push({ id: 'nwac', status: 'cached', fetchedAt: now });
+  const current = ageSnapshot(data, now);
+  const stale = ageSnapshot(data, now + 3 * 3_600_000);
+  assert.match(current.advice.now.headline, /Brooks 的 NWAC 近期观测/);
+  assert.match(view.morningConditions(current), /实测/);
+  assert.match(stale.advice.now.headline, /Brooks 的 NWAC 观测数据已过期/);
+  assert.match(view.morningConditions(stale), /观测数据已过期/);
+
+  data.morning.station.depth = null;
+  const missing = ageSnapshot(data, now);
+  assert.match(missing.advice.now.headline, /附近 NWAC 气象站暂无观测数据/);
+  assert.match(view.morningConditions(missing), /暂无近期读数/);
+  assert.match(view.stations(missing, { now }), /详细 NWAC 气象站数据源已停用/);
+});
 
 test('unit preferences convert forecast amounts without changing the forecast or snow rating', ctx => {
   ctx.after(() => setDisplayUnits({}));

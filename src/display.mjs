@@ -1,6 +1,6 @@
 import { t } from './i18n.mjs';
 import { HOUR, formatDate, formatTime } from './time.mjs';
-import { finite } from './conditions.mjs';
+import { ageNearbyStation, finite } from './conditions.mjs';
 import { buildAdvice } from './advice.mjs';
 
 // Re-evaluate retained data against the clock, even when every refresh fails.
@@ -19,18 +19,11 @@ export function ageSnapshot(data, now) {
   if (morning) {
     const stationSource = sources.find(source => source.id === 'nwac');
     const roadSource = sources.find(source => source.id === 'wsdot');
-    const ageReading = reading => !reading ? null : { ...reading, state: !finite(reading.observedAt) || reading.observedAt > now + 5 * 60_000 || now - reading.observedAt >= 3 * HOUR || !['fresh', 'cached'].includes(stationSource?.status) ? 'stale' : 'fresh' };
     const issuedAt = morning.road?.issuedAt;
     const reportState = !finite(issuedAt) ? 'unknown' : issuedAt > now + 5 * 60_000 || now - issuedAt >= 3 * HOUR || !['fresh', 'cached'].includes(roadSource?.status) ? 'stale' : 'fresh';
     morning = {
       ...morning,
-      station: {
-        ...morning.station,
-        snowfall24h: ageReading(morning.station?.snowfall24h),
-        depth: ageReading(morning.station?.depth),
-        depthGain24h: ageReading(morning.station?.depthGain24h),
-        temperature: ageReading(morning.station?.temperature),
-      },
+      station: ageNearbyStation(morning.station, stationSource, now),
       road: morning.road ? { ...morning.road, reportState } : null,
     };
   }
